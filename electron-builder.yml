@@ -39,9 +39,11 @@ nsis:
   uninstallerIcon: build/icon.ico
   installerHeaderIcon: build/icon.ico
   installerLanguages:
-    - en_US
-  language: '1033'
+    - he_IL
+  language: '1037'
+  multiLanguageInstaller: true
   displayLanguageSelector: false
+  include: build/installer.nsh
 portable:
   artifactName: ZOVEX-Portable-${version}.${ext}
 linux:
