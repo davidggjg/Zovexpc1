@@ -112,44 +112,68 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   async syncFromServer() {
     set({ syncing: true, lastError: null });
     try {
-      const [serverFavorites, serverHistory] = await Promise.all([
-        window.zovex.playback.favorites(),
-        window.zovex.playback.history(),
-      ]);
-
-      // One-time merge: anything favourited on this machine while the server
-      // did not know about it is pushed up rather than silently dropped.
-      const serverIds = new Set(serverFavorites.map((f) => f.media_id));
-      const localOnly = get().favorites.filter((id) => !serverIds.has(id));
-      const details = get().favoriteDetails;
-      for (const id of localOnly) {
-        const meta = details[id];
-        const ok = await window.zovex.playback.addFavorite(id, meta?.title ?? '', meta?.thumbnail_url ?? '');
-        if (ok) serverFavorites.push({ media_id: id, title: meta?.title, thumbnail_url: meta?.thumbnail_url });
+      // Up to three attempts: right after launch or sign-in the session with
+      // the server may still be starting, and one failed call used to leave
+      // the history empty until the next restart.
+      let favValue: FavoriteEntry[] | null = null;
+      let histValue: HistoryEntry[] | null = null;
+      for (let attempt = 0; attempt < 3 && (favValue === null || histValue === null); attempt++) {
+        if (attempt > 0) await new Promise((r) => setTimeout(r, attempt * 2500));
+        const [f, h]: [FavoriteEntry[] | null, HistoryEntry[] | null] = await Promise.all([
+          favValue === null ? window.zovex.playback.favorites().catch(() => null) : Promise.resolve(favValue),
+          histValue === null ? window.zovex.playback.history().catch(() => null) : Promise.resolve(histValue),
+        ]);
+        favValue = f;
+        histValue = h;
       }
 
-      const mergedDetails: Record<string, FavoriteEntry> = {};
-      for (const fav of serverFavorites) mergedDetails[fav.media_id] = fav;
-      const ids = serverFavorites.map((f) => f.media_id);
+      const updates: Partial<LibraryState> = {};
+      const writes: Promise<unknown>[] = [];
 
-      // Server history wins for positions; a local-only entry stays until the
-      // server has heard about it.
-      const local = get().progress;
-      const fromServer = progressFromHistory(serverHistory);
-      for (const [id, rec] of Object.entries(fromServer)) {
-        const mine = local[id];
-        if (mine && mine.position > rec.position) {
-          fromServer[id] = { ...rec, position: mine.position, duration: rec.duration || mine.duration };
+      if (favValue !== null) {
+        const serverFavorites = [...favValue];
+        // One-time merge: anything favourited on this machine while the server
+        // did not know about it is pushed up rather than silently dropped.
+        const serverIds = new Set(serverFavorites.map((f) => f.media_id));
+        const localOnly = get().favorites.filter((id) => !serverIds.has(id));
+        const details = get().favoriteDetails;
+        for (const id of localOnly) {
+          const meta = details[id];
+          const ok = await window.zovex.playback.addFavorite(id, meta?.title ?? '', meta?.thumbnail_url ?? '');
+          if (ok) serverFavorites.push({ media_id: id, title: meta?.title, thumbnail_url: meta?.thumbnail_url });
         }
+        const mergedDetails: Record<string, FavoriteEntry> = {};
+        for (const fav of serverFavorites) mergedDetails[fav.media_id] = fav;
+        const ids = serverFavorites.map((f) => f.media_id);
+        updates.favorites = ids;
+        updates.favoriteDetails = mergedDetails;
+        writes.push(window.zovex.store.set(FAV_KEY, ids), window.zovex.store.set(FAV_META_KEY, mergedDetails));
       }
-      const merged = prune({ ...local, ...fromServer });
 
-      set({ favorites: ids, favoriteDetails: mergedDetails, history: serverHistory, progress: merged });
-      await Promise.all([
-        window.zovex.store.set(FAV_KEY, ids),
-        window.zovex.store.set(FAV_META_KEY, mergedDetails),
-        window.zovex.store.set(PROGRESS_KEY, merged),
-      ]);
+      if (histValue !== null) {
+        const serverHistory: HistoryEntry[] = histValue;
+        // Server history wins for positions; a local-only entry stays until the
+        // server has heard about it.
+        const local = get().progress;
+        const fromServer = progressFromHistory(serverHistory);
+        for (const [id, rec] of Object.entries(fromServer)) {
+          const mine = local[id];
+          if (mine && mine.position > rec.position) {
+            fromServer[id] = { ...rec, position: mine.position, duration: rec.duration || mine.duration };
+          }
+        }
+        const merged = prune({ ...local, ...fromServer });
+        updates.history = serverHistory;
+        updates.progress = merged;
+        writes.push(window.zovex.store.set(PROGRESS_KEY, merged));
+      }
+
+      set(updates);
+      await Promise.all(writes);
+
+      if (favValue === null || histValue === null) {
+        set({ lastError: 'לא הצלחנו לטעון את ההיסטוריה. נסה שוב בעוד רגע.' });
+      }
     } catch (err) {
       set({ lastError: err instanceof Error ? err.message : 'סנכרון נכשל' });
     } finally {
