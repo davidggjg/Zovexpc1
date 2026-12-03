@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  Activity, CircleUser, Database, Info, Keyboard, LogOut, MonitorCog, Palette, PlayCircle,
+  Activity, CircleUser, Info, Keyboard, LogOut, MonitorCog, Palette, PlayCircle,
   Server, ShieldCheck, Trash2,
 } from 'lucide-react';
 import type { AuthStatus, Settings } from '@shared/types';
@@ -57,13 +57,11 @@ export default function SettingsScreen() {
   const setSettings = useApp((s) => s.setSettings);
   const resetSettings = useApp((s) => s.resetSettings);
   const auth = useApp((s) => s.auth);
-  const userId = useApp((s) => s.userId);
   const refreshIdentity = useApp((s) => s.refreshIdentity);
   const toast = useApp((s) => s.toast);
   const { fetchedAt, refresh, refreshing, model } = useCatalog();
 
   const [info, setInfo] = useState<Awaited<ReturnType<typeof window.zovex.app.info>> | null>(null);
-  const [serverVersion, setServerVersion] = useState<string | null>(null);
   const [cacheSize, setCacheSize] = useState(0);
   const [appAuth, setAppAuth] = useState<AuthStatus | null>(null);
   const [reauthing, setReauthing] = useState(false);
@@ -73,18 +71,20 @@ export default function SettingsScreen() {
   const { signIn: doSignIn, busy: signingIn } = useSignIn();
   const [pinging, setPinging] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  // Technical server options are hidden from regular users. Tapping the
+  // version line 7 times in About reveals them for the owner.
+  const [devTaps, setDevTaps] = useState(0);
+  const advanced = devTaps >= 7;
 
   useEffect(() => {
     void (async () => {
-      const [i, size, version, auth] = await Promise.all([
+      const [i, size, auth] = await Promise.all([
         window.zovex.app.info(),
         window.zovex.catalog.cacheSize(),
-        window.zovex.server.version(),
         window.zovex.auth.appStatus(),
       ]);
       setInfo(i);
       setCacheSize(size);
-      setServerVersion(version?.latest ?? null);
       setAppAuth(auth);
     })();
   }, []);
@@ -136,7 +136,7 @@ export default function SettingsScreen() {
 
   return (
     <div className="page page-enter">
-      <PageHeader title="הגדרות" subtitle="החשבון, התצוגה, הניגון והחיבור לשרת" />
+      <PageHeader title="הגדרות" subtitle="החשבון, התצוגה והניגון" />
 
       <div className="settings">
         {/* ── Account ─────────────────────────────────────────────── */}
@@ -181,10 +181,6 @@ export default function SettingsScreen() {
               disabled={!auth.profile}
               onChange={(v) => patch({ syncHistory: v })}
             />
-          </Row>
-
-          <Row label="מזהה המשתמש הנוכחי" hint="זה המזהה שנשלח לשרת בכותרת x-user-id." stack>
-            <TextInput value={userId} readOnly onFocus={(e) => e.currentTarget.select()} />
           </Row>
         </Group>
 
@@ -248,6 +244,8 @@ export default function SettingsScreen() {
           </Row>
         </Group>
 
+        {advanced && (
+          <>
         {/* ── Server ──────────────────────────────────────────────── */}
         <Group icon={<Server size={18} />} title="שרת" desc="כל התוכן נטען מהשרת הזה — אין נתונים מקומיים מלבד מטמון">
           <Row label="כתובת השרת" hint="שנה רק אם כתובת השירות השתנתה. שינוי מרענן את כל הספרייה." stack>
@@ -387,6 +385,9 @@ export default function SettingsScreen() {
           )}
         </Group>
 
+          </>
+        )}
+
         {/* ── Application ─────────────────────────────────────────── */}
         <Group icon={<MonitorCog size={18} />} title="אפליקציה">
           <Row label="הפעל עם הדלקת המחשב">
@@ -441,10 +442,14 @@ export default function SettingsScreen() {
 
         {/* ── About ───────────────────────────────────────────────── */}
         <Group icon={<Info size={18} />} title="אודות">
-          <Row label="ZOVEX Desktop" hint={info ? `גרסה ${info.version} · Electron ${info.electron} · Chromium ${info.chrome}` : 'טוען…'} />
-          {serverVersion && <Row label="גרסת אפליקציית האנדרואיד בשרת" hint={`${serverVersion} — מספר הגרסה של אפליקציית הטלפון, לא של גרסת המחשב`} />}
-          <Row label="תיקיית נתוני המשתמש" hint={info?.userData}>
-            <Button variant="ghost" size="sm" icon={<Database size={14} />} onClick={() => void window.zovex.app.openUserData()}>פתח</Button>
+          <div onClick={() => setDevTaps((n) => n + 1)}>
+            <Row label="ZOVEX Desktop" hint={info ? `גרסה ${info.version}` : 'טוען…'} />
+          </div>
+          <Row
+            label="רענון הספרייה"
+            hint={`${model.all.length.toLocaleString('he-IL')} פריטים${fetchedAt ? ` · עודכן ${timeAgo(fetchedAt)}` : ''}`}
+          >
+            <Button variant="secondary" size="sm" onClick={() => void refresh(true)} loading={refreshing}>רענן עכשיו</Button>
           </Row>
         </Group>
       </div>
