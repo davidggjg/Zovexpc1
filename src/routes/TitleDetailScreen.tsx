@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, Clapperboard, Heart, Play, RotateCcw, Server, Tv } from 'lucide-react';
+import { ArrowRight, Clapperboard, Heart, Play, RotateCcw, Tv } from 'lucide-react';
 import type { MediaItem } from '@shared/types';
 import { useCatalog } from '@/lib/CatalogProvider';
 import { serverOrigin } from '@/store/app';
@@ -188,16 +188,6 @@ export default function TitleDetailScreen() {
               <div className="fact__value">
                 {source?.kind === 'hls' ? 'שידור HLS' : source?.kind === 'native' ? 'נגן מובנה' : source?.kind === 'embed' ? 'נגן חיצוני מוטמע' : 'לא זמין'}
               </div>
-            </div>
-            {item.custom_slug && (
-              <div>
-                <div className="fact__label">מזהה קצר</div>
-                <div className="fact__value">{item.custom_slug}</div>
-              </div>
-            )}
-            <div>
-              <div className="fact__label"><Server size={11} style={{ display: 'inline' }} /> מזהה בשרת</div>
-              <div className="fact__value" style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-xs)' }} data-selectable>{item.id}</div>
             </div>
           </div>
         </div>
