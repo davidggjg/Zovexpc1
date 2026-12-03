@@ -27,6 +27,7 @@ export default function ContinueScreen() {
   const serverHistory = useLibrary((s) => s.history);
   const syncing = useLibrary((s) => s.syncing);
   const syncFromServer = useLibrary((s) => s.syncFromServer);
+  const syncError = useLibrary((s) => s.lastError);
   const [confirmClear, setConfirmClear] = useState(false);
 
   const { signedIn } = useSignIn();
@@ -62,7 +63,7 @@ export default function ContinueScreen() {
         <PageHeader title="המשך צפייה" />
         <SignInGate
           title="התחבר כדי לשמור איפה עצרת"
-          text="ההמשך צפייה וההיסטוריה נשמרים בשרת לפי החשבון שלך, כך שהם זמינים בכל מחשב שתתחבר בו. בלי חשבון אין למה לקשר אותם."
+          text="ההמשך צפייה וההיסטוריה נשמרים בחשבון שלך, כך שהם זמינים בכל מחשב שתתחבר בו."
         />
       </div>
     );
@@ -72,7 +73,7 @@ export default function ContinueScreen() {
     <div className="page page-enter">
       <PageHeader
         title="המשך צפייה"
-        subtitle="ממשיך בדיוק מהמקום שעצרת — נשמר בשרת לפי החשבון שלך"
+        subtitle="ממשיך בדיוק מהמקום שעצרת — נשמר בחשבון שלך"
         tools={
           unfinished.length > 0 && tab === 'continue' ? (
             <Button variant="quiet-danger" size="sm" icon={<Trash2 size={14} />} onClick={() => setConfirmClear(true)}>
@@ -81,6 +82,13 @@ export default function ContinueScreen() {
           ) : undefined
         }
       />
+
+      {syncError && !syncing && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-3)', padding: 'var(--s-3) var(--s-5)' }}>
+          <span style={{ color: 'var(--text-secondary)', fontSize: 'var(--fs-sm)' }}>{syncError}</span>
+          <Button variant="secondary" size="sm" onClick={() => void syncFromServer()}>נסה שוב</Button>
+        </div>
+      )}
 
       <div className="page__sticky">
         <div className="filterbar">
@@ -135,8 +143,8 @@ export default function ContinueScreen() {
           empty={
             <EmptyState
               icon={<History size={26} />}
-              title={syncing ? 'טוען היסטוריה מהשרת…' : 'אין היסטוריית צפייה בשרת'}
-              text={syncing ? undefined : 'ההיסטוריה נשמרת בשרת לפי החשבון שלך. ברגע שתצפה במשהו, הוא יופיע כאן.'}
+              title={syncing ? 'טוען היסטוריה…' : 'אין היסטוריית צפייה'}
+              text={syncing ? undefined : 'ההיסטוריה נשמרת בחשבון שלך. ברגע שתצפה במשהו, הוא יופיע כאן.'}
             />
           }
           renderItem={(row) => (
@@ -155,7 +163,7 @@ export default function ContinueScreen() {
       <ConfirmDialog
         open={confirmClear}
         title="לנקות את כל סימוני ההמשך?"
-        message="הפעולה מוחקת את כל המיקומים השמורים במחשב הזה. ההיסטוריה בשרת לא תימחק."
+        message="הפעולה מוחקת את כל המיקומים השמורים במחשב הזה. ההיסטוריה בחשבון לא תימחק."
         confirmLabel="נקה"
         destructive
         onCancel={() => setConfirmClear(false)}
