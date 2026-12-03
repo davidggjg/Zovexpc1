@@ -93,7 +93,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   syncing: false,
   lastError: null,
 
-  /** Paints from the local cache, then reconciles with the server. */
+  /** Paints from the local cache; the server sync is started separately by App. */
   async load() {
     const [favorites, favoriteDetails, progress] = await Promise.all([
       window.zovex.store.get<string[]>(FAV_KEY, []),
@@ -106,7 +106,9 @@ export const useLibrary = create<LibraryState>((set, get) => ({
       progress: prune(progress ?? {}),
       loaded: true,
     });
-    await get().syncFromServer();
+    // Deliberately not awaited: the window must paint from the local copy at
+    // once. The server sync runs afterwards (App triggers it once booted) and
+    // may take a while, or fail, without keeping the screen black.
   },
 
   async syncFromServer() {
