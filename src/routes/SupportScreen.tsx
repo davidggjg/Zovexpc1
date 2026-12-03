@@ -17,7 +17,6 @@ const KINDS: { value: Kind; label: string }[] = [
 
 export default function SupportScreen() {
   const auth = useApp((s) => s.auth);
-  const userId = useApp((s) => s.userId);
   const toast = useApp((s) => s.toast);
 
   const { signedIn } = useSignIn();
@@ -67,7 +66,7 @@ export default function SupportScreen() {
 
   return (
     <div className="page page-enter">
-      <PageHeader title="תמיכה" subtitle="שאלות, תקלות והצעות — נשלח ישירות לשרת ZOVEX" />
+      <PageHeader title="תמיכה" subtitle="שאלות, תקלות והצעות — נשלח ישירות לצוות ZOVEX" />
 
       <div className="settings">
         <section className="sgroup">
@@ -103,13 +102,12 @@ export default function SupportScreen() {
                     ? 'מה היית רוצה שיתווסף או ישתנה?'
                     : 'איך אפשר לעזור?'
               }
-              hint={`נשלח עם המזהה ${userId}`}
             />
           </div>
 
           <div className="srow">
             <div className="srow__text">
-              <div className="srow__hint">בלחיצה על שליחה ההודעה נשלחת לשרת ZOVEX בלבד.</div>
+              <div className="srow__hint">בלחיצה על שליחה ההודעה נשלחת לצוות ZOVEX בלבד.</div>
             </div>
             <div className="srow__control">
               <Button variant="primary" icon={<Send size={15} />} onClick={() => void send()} loading={sending}>
