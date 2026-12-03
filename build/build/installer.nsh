@@ -17,3 +17,9 @@
   ${EndIf}
   Pop $R0
 !macroend
+
+; Always install for the current user: no "who should this be installed for"
+; page. An existing per-user installation is simply upgraded in place.
+!macro customInstallMode
+  StrCpy $isForceCurrentInstall "1"
+!macroend
