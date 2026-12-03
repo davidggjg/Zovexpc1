@@ -11,6 +11,7 @@
   "private": true,
   "main": "dist-electron/main.cjs",
   "scripts": {
+    "postinstall": "node scripts/patch-installer-hebrew.mjs",
     "dev": "concurrently -k -r \"npm:dev:vite\" \"npm:dev:watch\" \"npm:dev:app\"",
     "dev:vite": "vite",
     "build:electron": "node scripts/build-electron.mjs",
