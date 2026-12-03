@@ -56,14 +56,14 @@ export default function HomeScreen() {
     const authProblem = Boolean(error && /מאומתת|נחסמה/.test(error));
     return (
       <ErrorState
-        title={authProblem ? 'השרת לא מאשר את האפליקציה' : undefined}
+        title={authProblem ? 'לא הצלחנו להתחבר לשירות' : undefined}
         text={authProblem
-          ? 'שרת ZOVEX מקבל בקשות רק מאפליקציה מאומתת. נסה "התחבר מחדש" בהגדרות ← אימות אפליקציה.'
+          ? 'נסה לרענן, ואם הבעיה נמשכת הפעל מחדש את האפליקציה או עדכן לגרסה האחרונה.'
           : undefined}
         detail={error ?? undefined}
         onRetry={() => void refresh(true)}
         retrying={refreshing}
-        extra={<Button variant="secondary" onClick={() => navigate('/settings')}>פתח הגדרות שרת</Button>}
+        extra={<Button variant="secondary" onClick={() => navigate('/settings')}>פתח הגדרות</Button>}
       />
     );
   }
