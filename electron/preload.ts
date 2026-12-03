@@ -59,7 +59,7 @@ const api = {
     ping: (): Promise<{ ok: boolean; ms: number; status: number }> => ipcRenderer.invoke('app:ping'),
     sendFeedback: (p: { name: string; email: string; text: string; kind: string }): Promise<boolean> =>
       ipcRenderer.invoke('feedback:send', p),
-    myFeedback: (): Promise<{ messages: unknown[] }> => ipcRenderer.invoke('feedback:mine'),
+    myFeedback: (): Promise<{ messages: unknown[]; failed?: boolean }> => ipcRenderer.invoke('feedback:mine'),
   },
   store: {
     get: <T>(key: string, fallback: T): Promise<T> => ipcRenderer.invoke('kv:get', key, fallback),
