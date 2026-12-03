@@ -9,7 +9,7 @@
 import type {
   AppVersionInfo, CatalogPayload, EpgProgram, FavoriteEntry, FetchResult, HistoryEntry, MediaItem,
 } from '../shared/types';
-import { currentUserId, getSettings, patchSettings, readCatalogCache, writeCatalogCache } from './store';
+import { currentUserId, getAuth, getSettings, patchSettings, readCatalogCache, writeCatalogCache } from './store';
 import { clearSession, ensureSession, needsSignature, setBlocked, signRequest, syncClock } from './zvauth';
 
 const USER_AGENT = 'ZovexDesktop';
@@ -393,20 +393,34 @@ export async function fetchAppVersion(): Promise<AppVersionInfo | null> {
   return res.data;
 }
 
+/**
+ * The website and the phone app keep a support thread under "g:<email>", so
+ * the desktop must use the same key or it reads an empty, separate thread.
+ */
+function supportThreadId(): string | null {
+  const email = getAuth().profile?.email?.trim().toLowerCase();
+  return email ? `g:${email}` : null;
+}
+
 export async function sendFeedback(payload: { name: string; email: string; text: string; kind: string }): Promise<boolean> {
+  const userId = supportThreadId();
+  if (!userId) return false;
   const res = await json('/feedback/send', {
     method: 'POST',
-    body: { user_id: currentUserId(), ...payload },
+    body: { user_id: userId, ...payload, email: payload.email || getAuth().profile?.email || '' },
     retries: 0,
     timeoutMs: 15000,
   });
   return res.ok;
 }
 
-export async function fetchMyFeedback(): Promise<{ messages: unknown[] }> {
-  const res = await json<{ messages?: unknown[] }>(`/feedback/mine?user_id=${encodeURIComponent(currentUserId())}`, {
+export async function fetchMyFeedback(): Promise<{ messages: unknown[]; failed?: boolean }> {
+  const userId = supportThreadId();
+  if (!userId) return { messages: [] };
+  const res = await json<{ messages?: unknown[] }>(`/feedback/mine?user_id=${encodeURIComponent(userId)}`, {
     retries: 1, timeoutMs: 12000,
   });
+  if (!res.ok) return { messages: [], failed: true };
   return { messages: res.data?.messages ?? [] };
 }
 
