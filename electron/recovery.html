@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<title>ZOVEX — שחזור</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 40px;
+    background: #0b0d12; color: #eef0f5;
+    font-family: "Segoe UI", system-ui, sans-serif; user-select: none;
+  }
+  .card { max-width: 560px; text-align: center; }
+  h1 { font-size: 22px; margin: 0 0 10px; }
+  p { color: #a8b0c0; font-size: 14px; line-height: 1.7; margin: 0 0 22px; }
+  .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  button {
+    font: inherit; font-weight: 600; font-size: 14px; padding: 10px 18px;
+    border-radius: 9px; border: 1px solid rgba(255,255,255,.12);
+    background: #161a23; color: #eef0f5; cursor: pointer;
+  }
+  button.primary { background: #f01228; border-color: transparent; }
+  button:hover { filter: brightness(1.15); }
+  code {
+    display: block; margin-top: 20px; padding: 10px 12px; border-radius: 8px;
+    background: #11141b; border: 1px solid rgba(255,255,255,.07);
+    color: #727b8c; font-size: 11.5px; font-family: Consolas, monospace;
+    text-align: start; white-space: pre-wrap; max-height: 180px; overflow: auto;
+    user-select: text;
+  }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>ZOVEX לא הצליחה להיטען</h1>
+    <p>
+      המסך הראשי לא עלה. זה קורה לרוב בגלל האצת חומרה בכרטיס מסך מסוים,
+      או קובץ מטמון פגום. נסה את האפשרויות לפי הסדר.
+    </p>
+    <div class="row">
+      <button class="primary" id="gpu">כבה האצת חומרה והפעל מחדש</button>
+      <button id="cache">נקה מטמון והפעל מחדש</button>
+      <button id="retry">נסה לטעון שוב</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="logs">פתח תיקיית יומנים</button>
+      <button id="devtools">הצג פרטי שגיאה</button>
+    </div>
+    <code id="err">נאסף מידע…</code>
+  </div>
+<script>
+  const api = window.zovex;
+  document.getElementById('gpu').onclick = async () => {
+    await api.settings.patch({ hardwareAcceleration: false });
+    await api.app.relaunch();
+  };
+  document.getElementById('cache').onclick = async () => {
+    await api.catalog.clearCache();
+    await api.app.relaunch();
+  };
+  document.getElementById('retry').onclick = () => api.app.reloadApp();
+  document.getElementById('logs').onclick = () => api.app.openUserData();
+  document.getElementById('devtools').onclick = () => api.app.openDevTools();
+  api.app.lastErrors().then((lines) => {
+    document.getElementById('err').textContent = lines.length ? lines.join('\n') : 'לא נרשמה שגיאה.';
+  }).catch(() => {});
+</script>
+</body>
+</html>

@@ -44,14 +44,33 @@ jobs:
           echo "client secret configured: ${{ secrets.ZOVEX_GOOGLE_CLIENT_SECRET != '' }}"
           echo "app secret configured:    ${{ secrets.ZOVEX_APP_SECRET != '' }}"
 
-      - name: Build renderer and main process
-        run: |
-          npm run build:renderer
-          npm run build:electron
+      - name: Build renderer
+        shell: bash
+        run: npm run build:renderer
         env:
           ZOVEX_GOOGLE_CLIENT_ID: ${{ secrets.ZOVEX_GOOGLE_CLIENT_ID }}
           ZOVEX_GOOGLE_CLIENT_SECRET: ${{ secrets.ZOVEX_GOOGLE_CLIENT_SECRET }}
           ZOVEX_APP_SECRET: ${{ secrets.ZOVEX_APP_SECRET }}
+
+      - name: Build main process
+        shell: bash
+        run: npm run build:electron
+        env:
+          ZOVEX_GOOGLE_CLIENT_ID: ${{ secrets.ZOVEX_GOOGLE_CLIENT_ID }}
+          ZOVEX_GOOGLE_CLIENT_SECRET: ${{ secrets.ZOVEX_GOOGLE_CLIENT_SECRET }}
+          ZOVEX_APP_SECRET: ${{ secrets.ZOVEX_APP_SECRET }}
+
+      - name: Verify the build output
+        shell: bash
+        run: |
+          # An installer without these is a black window on the user's screen.
+          set -e
+          test -f dist/index.html
+          test -n "$(ls dist/assets/index-*.js)"
+          test -f dist-electron/main.cjs
+          test -f dist-electron/preload.cjs
+          test -f dist-electron/recovery.html
+          echo "build output verified"
 
       - name: Package Windows installer
         run: npx electron-builder --win --publish never

@@ -3,6 +3,7 @@ import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'r
 import { TitleBar } from '@/components/shell/TitleBar';
 import { Sidebar } from '@/components/shell/Sidebar';
 import { CommandPalette } from '@/components/shell/CommandPalette';
+import { ErrorBoundary } from '@/components/shell/ErrorBoundary';
 import { ToastLayer } from '@/components/ui/feedback';
 import { Spinner } from '@/components/ui/primitives';
 import { CatalogProvider } from '@/lib/CatalogProvider';
@@ -112,8 +113,12 @@ export default function App() {
 
   useEffect(() => {
     void (async () => {
-      await Promise.all([init(), loadLibrary()]);
+      // Only the local settings gate the first paint. The library reads its
+      // own cache and then syncs with the server, which can take seconds on a
+      // slow link — waiting for it here would hold the window black.
+      await init();
       setBooted(true);
+      void loadLibrary();
     })();
   }, [init, loadLibrary]);
 
@@ -161,11 +166,13 @@ export default function App() {
   if (!booted) return null;
 
   return (
-    <CatalogProvider>
-      <HashRouter>
-        <Shell />
-      </HashRouter>
-      <ToastLayer />
-    </CatalogProvider>
+    <ErrorBoundary>
+      <CatalogProvider>
+        <HashRouter>
+          <Shell />
+        </HashRouter>
+        <ToastLayer />
+      </CatalogProvider>
+    </ErrorBoundary>
   );
 }

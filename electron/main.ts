@@ -5,7 +5,7 @@
  * integration off and sandboxing on. It never touches the network or the disk
  * directly; everything goes through the narrow, typed IPC surface in preload.
  */
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerSaveBlocker, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, powerSaveBlocker, screen, shell, Tray } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import * as api from './api';
@@ -27,6 +27,17 @@ let splashWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let powerBlockerId: number | null = null;
 let quitting = false;
+let rendererReady = false;
+const errorLog: string[] = [];
+
+function logProblem(line: string): void {
+  const stamped = `${new Date().toISOString()} ${line}`;
+  errorLog.push(stamped);
+  if (errorLog.length > 50) errorLog.shift();
+  try {
+    fs.appendFileSync(path.join(app.getPath('userData'), 'renderer.log'), `${stamped}\n`);
+  } catch { /* logging must never break the app */ }
+}
 
 // A second launch should raise the window that is already open, not start a
 // second copy fighting over the same settings file.
@@ -125,7 +136,26 @@ function createWindow(): void {
   mainWindow.webContents.on('did-finish-load', () => {
     // Last resort: whatever the renderer does next, the splash goes away.
     setTimeout(() => revealWindow(), 8000);
+    // If the UI never reports itself painted, the window would just sit
+    // there black. Show something that explains it and offers a way out.
+    setTimeout(() => {
+      if (rendererReady || !mainWindow || mainWindow.isDestroyed()) return;
+      logProblem('renderer did not signal ready; showing recovery screen');
+      revealWindow();
+      void mainWindow.loadFile(path.join(ROOT, 'dist-electron/recovery.html'));
+    }, 20000);
   });
+
+  mainWindow.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+    if (level >= 2) logProblem(`console: ${message} (${sourceId}:${line})`);
+  });
+  mainWindow.webContents.on('did-fail-load', (_e, code, desc, url) => {
+    logProblem(`load failed ${code} ${desc} ${url}`);
+  });
+  mainWindow.webContents.on('preload-error', (_e, preloadPath, error) => {
+    logProblem(`preload error ${preloadPath}: ${error.message}`);
+  });
+  mainWindow.webContents.on('unresponsive', () => logProblem('renderer unresponsive'));
   mainWindow.once('ready-to-show', () => {
     if (b.maximized) mainWindow?.maximize();
     if (!getSettings().showSplash) revealWindow();
@@ -165,8 +195,16 @@ function createWindow(): void {
     }
   });
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
-    dialog.showErrorBox('ZOVEX', `תהליך התצוגה נסגר (${details.reason}). האפליקציה תיטען מחדש.`);
-    mainWindow?.reload();
+    logProblem(`renderer gone: ${details.reason} (exit ${details.exitCode})`);
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    // A crash loop would flash a dialog forever; show the recovery screen.
+    if (rendererReady) {
+      rendererReady = false;
+      mainWindow.reload();
+    } else {
+      revealWindow();
+      void mainWindow.loadFile(path.join(ROOT, 'dist-electron/recovery.html'));
+    }
   });
 }
 
@@ -385,7 +423,16 @@ function registerIpc(): void {
     fullScreen: mainWindow?.isFullScreen() ?? false,
     focused: mainWindow?.isFocused() ?? false,
   }));
-  ipcMain.handle('app:ready', () => { revealWindow(); return true; });
+  ipcMain.handle('app:ready', () => { rendererReady = true; revealWindow(); return true; });
+  ipcMain.handle('app:lastErrors', () => errorLog.slice(-12));
+  ipcMain.handle('app:reloadApp', () => {
+    rendererReady = false;
+    if (DEV) void mainWindow?.loadURL(DEV_URL);
+    else void mainWindow?.loadFile(path.join(ROOT, 'dist/index.html'));
+    return true;
+  });
+  ipcMain.handle('app:openDevTools', () => { mainWindow?.webContents.openDevTools({ mode: 'bottom' }); return true; });
+  ipcMain.handle('app:reportError', (_e, message: string) => { logProblem(`ui: ${String(message).slice(0, 500)}`); return true; });
 
   // Keep the screen awake only while something is actually playing.
   ipcMain.handle('power:keepAwake', (_e, on: boolean) => {
@@ -422,9 +469,8 @@ void app.whenReady().then(() => {
   if (getSettings().minimizeToTray) buildTray();
   if (process.env.ZOVEX_SMOKE) runSmokeTest(process.env.ZOVEX_SMOKE);
 
-  globalShortcut.register('CommandOrControl+Shift+I', () => {
-    if (DEV) mainWindow?.webContents.toggleDevTools();
-  });
+  globalShortcut.register('CommandOrControl+Shift+I', () => mainWindow?.webContents.toggleDevTools());
+  globalShortcut.register('F12', () => mainWindow?.webContents.toggleDevTools());
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

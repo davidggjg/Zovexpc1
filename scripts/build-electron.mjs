@@ -47,6 +47,7 @@ const targets = [
 // The splash window is plain HTML loaded from disk by the main process.
 fs.mkdirSync(path.join(root, 'dist-electron'), { recursive: true });
 fs.copyFileSync(path.join(root, 'electron/splash.html'), path.join(root, 'dist-electron/splash.html'));
+fs.copyFileSync(path.join(root, 'electron/recovery.html'), path.join(root, 'dist-electron/recovery.html'));
 
 if (watch) {
   const ctxs = await Promise.all(targets.map((t) => esbuild.context({ ...common, ...t })));

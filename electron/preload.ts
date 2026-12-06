@@ -86,6 +86,11 @@ const api = {
     relaunch: (): Promise<void> => ipcRenderer.invoke('app:relaunch'),
     openUserData: (): Promise<boolean> => ipcRenderer.invoke('app:openUserData'),
     openExternal: (url: string): Promise<boolean> => ipcRenderer.invoke('shell:openExternal', url),
+    /** Diagnostics used by the recovery screen and the error boundary. */
+    lastErrors: (): Promise<string[]> => ipcRenderer.invoke('app:lastErrors'),
+    reloadApp: (): Promise<boolean> => ipcRenderer.invoke('app:reloadApp'),
+    openDevTools: (): Promise<boolean> => ipcRenderer.invoke('app:openDevTools'),
+    reportError: (message: string): Promise<boolean> => ipcRenderer.invoke('app:reportError', message),
   },
 };
 
