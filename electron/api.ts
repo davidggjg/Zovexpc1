@@ -306,11 +306,14 @@ export async function saveHistory(mediaId: string, title: string, thumbnailUrl: 
  * only ever show what this machine itself played.
  */
 export async function fetchHistory(): Promise<HistoryEntry[]> {
-  const res = await json<HistoryEntry[]>('/api/history', { withUser: true, retries: 1, timeoutMs: 12000 });
+  const res = await json<HistoryEntry[]>('/api/history', { withUser: true, retries: 2, timeoutMs: 15000 });
+  // A failed request is not an empty history. Throwing lets the renderer keep
+  // what it already has instead of wiping it and showing "no history".
+  if (!res.ok) throw new HttpError(res.status, res.error ?? 'history request failed');
   const rows = Array.isArray(res.data) ? res.data : [];
   if (!rows.length) return rows;
 
-  const needPosition = rows.filter((r) => r?.media_id && !(r.position && r.position > 0)).slice(0, 20);
+  const needPosition = rows.filter((r) => r?.media_id && !(r.position && r.position > 0)).slice(0, 40);
   const positions = await Promise.all(
     needPosition.map(async (row) => {
       const detail = await json<{ position?: number; duration?: number }>(
@@ -336,7 +339,8 @@ export async function fetchHistory(): Promise<HistoryEntry[]> {
 // ── Favourites (server-side, keyed by x-user-id) ────────────────────────────
 
 export async function fetchFavorites(): Promise<FavoriteEntry[]> {
-  const res = await json<FavoriteEntry[]>('/api/favorites', { withUser: true, retries: 1, timeoutMs: 12000 });
+  const res = await json<FavoriteEntry[]>('/api/favorites', { withUser: true, retries: 2, timeoutMs: 15000 });
+  if (!res.ok) throw new HttpError(res.status, res.error ?? 'favorites request failed');
   return Array.isArray(res.data) ? res.data : [];
 }
 
@@ -436,7 +440,11 @@ function feedbackFailure(status: number, body: unknown): string {
 export async function sendFeedback(payload: { name: string; email: string; text: string; kind: string }): Promise<SupportResult> {
   const res = await jsonWithBody('/feedback/send', {
     method: 'POST',
-    body: { user_id: supportThreadId(), ...payload },
+    body: {
+      user_id: supportThreadId(),
+      ...payload,
+      email: payload.email || getAuth().profile?.email || '',
+    },
     retries: 0,
     timeoutMs: 15000,
   });

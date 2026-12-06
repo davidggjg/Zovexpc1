@@ -124,6 +124,22 @@ export default function App() {
     void useLibrary.getState().syncFromServer();
   }, [accountId, booted]);
 
+  // Pick up progress made on another device: re-sync when the connection
+  // returns or the window comes back into focus (at most once a minute).
+  useEffect(() => {
+    if (!booted) return;
+    let last = Date.now();
+    const resync = () => {
+      if (Date.now() - last < 60_000) return;
+      last = Date.now();
+      void useLibrary.getState().syncFromServer();
+    };
+    const onOnline = () => { last = 0; resync(); };
+    window.addEventListener('focus', resync);
+    window.addEventListener('online', onOnline);
+    return () => { window.removeEventListener('focus', resync); window.removeEventListener('online', onOnline); };
+  }, [booted]);
+
   useEffect(() => {
     const on = () => setOnline(true);
     const off = () => setOnline(false);

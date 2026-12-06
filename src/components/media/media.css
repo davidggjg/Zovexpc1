@@ -152,6 +152,6 @@
 .grid--wide.grid--large { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
 
 .grid-footer {
-  grid-column: 1 / -1; display: grid; place-items: center;
-  padding: var(--s-6); color: var(--text-tertiary); font-size: var(--fs-sm);
+  display: flex; flex-direction: column; align-items: center; gap: var(--s-3);
+  padding: var(--s-6) var(--s-6) var(--s-8); color: var(--text-tertiary); font-size: var(--fs-sm);
 }
