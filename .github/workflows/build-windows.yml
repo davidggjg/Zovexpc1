@@ -102,7 +102,10 @@ jobs:
           body: |
             אפליקציית ZOVEX למחשב Windows.
 
-            **להתקנה:** הורד את `ZOVEX-Setup-${{ steps.meta.outputs.version }}.exe`, הרץ אותו ובחר תיקיית התקנה.
+            **קישור הורדה קבוע (תמיד הגרסה האחרונה):**
+            https://github.com/davidggjg/Zovexpc1/releases/latest/download/ZOVEX-Setup.exe
+
+            **להתקנה:** הורד את `ZOVEX-Setup.exe`, הרץ אותו ובחר תיקיית התקנה.
             ההתקנה יוצרת קיצור דרך בשולחן העבודה ובתפריט Start.
 
             נבנה מהענף `${{ github.ref_name }}` · commit `${{ github.sha }}`

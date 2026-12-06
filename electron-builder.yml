@@ -1,7 +1,7 @@
 appId: com.zovex.desktop
 productName: ZOVEX
 copyright: © 2026 ZOVEX
-artifactName: ZOVEX-Setup-${version}.${ext}
+artifactName: ZOVEX-Setup.${ext}
 directories:
   output: release
   buildResources: build
@@ -20,7 +20,7 @@ win:
     - target: nsis
       arch: [x64]
   icon: build/icon.ico
-  artifactName: ZOVEX-Setup-${version}.${ext}
+  artifactName: ZOVEX-Setup.${ext}
   publisherName: ZOVEX
   legalTrademarks: ZOVEX
   verifyUpdateCodeSignature: false
@@ -45,7 +45,7 @@ nsis:
   displayLanguageSelector: false
   include: build/installer.nsh
 portable:
-  artifactName: ZOVEX-Portable-${version}.${ext}
+  artifactName: ZOVEX-Portable.${ext}
 linux:
   target: [AppImage]
   icon: build/icon.png
