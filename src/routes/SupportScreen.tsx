@@ -1,18 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ExternalLink, LifeBuoy, Send } from 'lucide-react';
 import { useApp } from '@/store/app';
 import { Button, Segmented, TextArea } from '@/components/ui/primitives';
 import { EmptyState } from '@/components/ui/feedback';
 import { PageHeader } from './parts';
 import { SignInGate, useSignIn } from '@/components/shell/SignInGate';
+import { useVisibleInterval } from '@/lib/hooks';
+import type { SupportMessage } from '@shared/types';
+import { timeAgo } from '@/lib/format';
 import './settings.css';
 
-type Kind = 'support' | 'bug' | 'suggestion';
+type Kind = 'support' | 'review' | 'tip';
 
 const KINDS: { value: Kind; label: string }[] = [
   { value: 'support', label: 'תמיכה' },
-  { value: 'bug', label: 'דיווח על תקלה' },
-  { value: 'suggestion', label: 'הצעה לשיפור' },
+  { value: 'review', label: 'דיווח על תקלה' },
+  { value: 'tip', label: 'הצעה לשיפור' },
 ];
 
 export default function SupportScreen() {
@@ -24,32 +27,61 @@ export default function SupportScreen() {
   const [kind, setKind] = useState<Kind>('support');
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
-  const [messages, setMessages] = useState<unknown[] | null>(null);
+  const [messages, setMessages] = useState<SupportMessage[] | null>(null);
+  /** Shown once per failure run, so polling cannot spam the same toast. */
+  const loadErrorShown = useRef(false);
 
-  useEffect(() => {
-    if (!signedIn) { setMessages([]); return; }
-    void window.zovex.server.myFeedback().then((r) => setMessages(r.messages)).catch(() => setMessages([]));
-  }, [signedIn]);
+  const loadThread = useCallback(async (announce: boolean) => {
+    if (!signedIn) {
+      setMessages([]);
+      return;
+    }
+    const thread = await window.zovex.server.myFeedback();
+    if (thread.ok) {
+      setMessages(thread.messages);
+      loadErrorShown.current = false;
+      return;
+    }
+    setMessages((prev) => prev ?? []);
+    if (announce && !loadErrorShown.current) {
+      loadErrorShown.current = true;
+      toast({ title: 'טעינת השיחה נכשלה', description: thread.detail, tone: 'danger', duration: 8000 });
+    }
+  }, [signedIn, toast]);
+
+  useEffect(() => { void loadThread(true); }, [loadThread]);
+
+  // Polls only while this screen is mounted, and only while the window is
+  // actually on screen; the hook stops on both.
+  useVisibleInterval(() => { void loadThread(false); }, 15000, signedIn);
 
   const send = async () => {
-    if (text.trim().length < 5) {
+    const body = text.trim();
+    if (body.length < 5) {
       toast({ title: 'כתוב קצת יותר', description: 'תאר את הבעיה או הבקשה במשפט אחד לפחות.', tone: 'warning' });
       return;
     }
+    // Show it at once, and take it back if the server refuses: a message left
+    // on screen after a failed send looks sent.
+    const optimistic: SupportMessage = { from: 'user', text: body, ts: Date.now() / 1000, kind };
+    const before = messages;
+    setMessages([...(messages ?? []), optimistic]);
     setSending(true);
-    const ok = await window.zovex.server.sendFeedback({
+    const result = await window.zovex.server.sendFeedback({
       name: auth.profile?.name ?? '',
       email: auth.profile?.email ?? '',
-      text: text.trim(),
+      text: body,
       kind,
     });
     setSending(false);
-    if (ok) {
+
+    if (result.ok) {
       setText('');
       toast({ title: 'ההודעה נשלחה', description: 'נחזור אליך דרך האפליקציה או במייל.', tone: 'success' });
-      void window.zovex.server.myFeedback().then((r) => setMessages(r.messages));
+      void loadThread(false);
     } else {
-      toast({ title: 'השליחה נכשלה', description: 'לא הצלחנו להגיע לשרת. נסה שוב בעוד רגע.', tone: 'danger' });
+      setMessages(before);
+      toast({ title: 'השליחה נכשלה', description: result.detail, tone: 'danger', duration: 9000 });
     }
   };
 
@@ -97,9 +129,9 @@ export default function SupportScreen() {
               onChange={(e) => setText(e.target.value)}
               rows={6}
               placeholder={
-                kind === 'bug'
+                kind === 'review'
                   ? 'מה ניסית לעשות, מה קרה בפועל ובאיזה סרט או ערוץ זה קרה?'
-                  : kind === 'suggestion'
+                  : kind === 'tip'
                     ? 'מה היית רוצה שיתווסף או ישתנה?'
                     : 'איך אפשר לעזור?'
               }
@@ -133,17 +165,16 @@ export default function SupportScreen() {
             <EmptyState title="אין פניות קודמות" text="כשתשלח הודעה, היא תופיע כאן יחד עם התשובה." />
           ) : (
             <ul>
-              {messages.map((m, i) => {
-                const row = m as Record<string, unknown>;
-                return (
-                  <li key={i} className="srow">
-                    <div className="srow__text">
-                      <div className="srow__label" data-selectable>{String(row.text ?? row.message ?? '')}</div>
-                      {Boolean(row.reply) && <div className="srow__hint">תשובה: {String(row.reply)}</div>}
+              {messages.map((m, i) => (
+                <li key={`${m.ts}-${i}`} className="srow">
+                  <div className="srow__text">
+                    <div className="srow__label" data-selectable>
+                      {m.from === 'admin' ? `תשובה: ${m.text}` : m.text}
                     </div>
-                  </li>
-                );
-              })}
+                    {m.ts > 0 && <div className="srow__hint">{timeAgo(m.ts * 1000)}</div>}
+                  </div>
+                </li>
+              ))}
             </ul>
           )}
         </section>

@@ -53,6 +53,26 @@ export interface FavoriteEntry {
   added_at?: string;
 }
 
+export interface SupportMessage {
+  from: 'user' | 'admin';
+  text: string;
+  ts: number;
+  kind?: string;
+}
+
+export interface SupportResult {
+  ok: boolean;
+  status: number;
+  detail?: string;
+}
+
+export interface SupportThread {
+  ok: boolean;
+  messages: SupportMessage[];
+  status: number;
+  detail?: string;
+}
+
 export interface AuthStatus {
   /** The app secret is compiled in and a handshake is possible. */
   configured: boolean;

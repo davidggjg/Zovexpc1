@@ -8,8 +8,9 @@
  */
 import type {
   AppVersionInfo, CatalogPayload, EpgProgram, FavoriteEntry, FetchResult, HistoryEntry, MediaItem,
+  SupportMessage, SupportResult, SupportThread,
 } from '../shared/types';
-import { currentUserId, getSettings, patchSettings, readCatalogCache, writeCatalogCache } from './store';
+import { currentUserId, getAuth, getSettings, patchSettings, readCatalogCache, writeCatalogCache } from './store';
 import { clearSession, ensureSession, needsSignature, setBlocked, signRequest, syncClock } from './zvauth';
 
 const USER_AGENT = 'ZovexDesktop';
@@ -117,6 +118,25 @@ async function request(path: string, opts: RequestOptions = {}): Promise<Respons
     await new Promise((r) => setTimeout(r, 400 * 2 ** attempt));
   }
   throw lastError instanceof Error ? lastError : new Error('request failed');
+}
+
+/** Like json(), but returns the parsed body on failure too, for error text. */
+async function jsonWithBody(
+  path: string,
+  opts: RequestOptions = {},
+): Promise<{ ok: boolean; status: number; body: unknown }> {
+  try {
+    const res = await request(path, { withUser: true, ...opts });
+    const text = await res.text();
+    let body: unknown = null;
+    if (text.trim()) {
+      try { body = JSON.parse(text); } catch { body = { detail: text.slice(0, 200) }; }
+    }
+    return { ok: res.ok, status: res.status, body };
+  } catch (err) {
+    if (err instanceof BlockedError) return { ok: false, status: 403, body: { zv: 'blocked', detail: err.message } };
+    return { ok: false, status: 0, body: null };
+  }
 }
 
 async function json<T>(path: string, opts: RequestOptions = {}): Promise<FetchResult<T>> {
@@ -389,21 +409,63 @@ export async function fetchAppVersion(): Promise<AppVersionInfo | null> {
   return res.data;
 }
 
-export async function sendFeedback(payload: { name: string; email: string; text: string; kind: string }): Promise<boolean> {
-  const res = await json('/feedback/send', {
+/**
+ * The support conversation is keyed by the Google e-mail, exactly as Google
+ * reports it — the website and the Android app use the same key, so the same
+ * person sees one thread everywhere. The address is not lower-cased: an
+ * address with a capital letter would otherwise open a second, separate
+ * thread that nobody answers.
+ */
+export function supportThreadId(): string {
+  const email = getAuth().profile?.email?.trim();
+  return email ? `g:${email}` : currentUserId();
+}
+
+/** What the server refused, in words the user can act on. */
+function feedbackFailure(status: number, body: unknown): string {
+  const detail = (body as { detail?: string; zv?: string } | null) ?? null;
+  if (status === 429) return 'שלחת הודעות רבות מדי. נסה שוב בעוד כמה דקות.';
+  if (status === 403 && detail?.zv === 'blocked') return 'המכשיר נחסם על ידי השרת.';
+  if (status === 401) return 'אימות האפליקציה מול השרת נכשל. נסה "התחבר מחדש" בהגדרות.';
+  if (status === 400) return 'מזהה המשתמש אינו תקין. התנתק והתחבר שוב.';
+  if (detail?.detail) return detail.detail;
+  if (status === 0) return 'אין חיבור לשרת.';
+  return `השרת החזיר שגיאה (${status}).`;
+}
+
+export async function sendFeedback(payload: { name: string; email: string; text: string; kind: string }): Promise<SupportResult> {
+  const res = await jsonWithBody('/feedback/send', {
     method: 'POST',
-    body: { user_id: currentUserId(), ...payload },
+    body: { user_id: supportThreadId(), ...payload },
     retries: 0,
     timeoutMs: 15000,
   });
-  return res.ok;
+  if (res.ok) return { ok: true, status: res.status };
+  return { ok: false, status: res.status, detail: feedbackFailure(res.status, res.body) };
 }
 
-export async function fetchMyFeedback(): Promise<{ messages: unknown[] }> {
-  const res = await json<{ messages?: unknown[] }>(`/feedback/mine?user_id=${encodeURIComponent(currentUserId())}`, {
+export async function fetchMyFeedback(): Promise<SupportThread> {
+  const res = await jsonWithBody(`/feedback/mine?user_id=${encodeURIComponent(supportThreadId())}`, {
     retries: 1, timeoutMs: 12000,
   });
-  return { messages: res.data?.messages ?? [] };
+  if (!res.ok) {
+    return { ok: false, messages: [], status: res.status, detail: feedbackFailure(res.status, res.body) };
+  }
+  const raw = (res.body as { messages?: unknown[] } | null)?.messages;
+  const messages: SupportMessage[] = Array.isArray(raw)
+    ? raw.flatMap((row) => {
+        const m = row as Record<string, unknown>;
+        const text = typeof m.text === 'string' ? m.text : '';
+        if (!text) return [];
+        return [{
+          from: m.from === 'admin' ? 'admin' as const : 'user' as const,
+          text,
+          ts: typeof m.ts === 'number' ? m.ts : 0,
+          kind: typeof m.kind === 'string' ? m.kind : undefined,
+        }];
+      })
+    : [];
+  return { ok: true, messages, status: res.status };
 }
 
 /** Signed stream URLs expire; the server hands back a fresh one. */

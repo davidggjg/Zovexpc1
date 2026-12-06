@@ -199,6 +199,12 @@ function runSmokeTest(target: string): void {
         );
         const cards = await win.webContents.executeJavaScript(`document.querySelectorAll('.card').length`);
         const rows = await win.webContents.executeJavaScript(`document.querySelectorAll('.row').length`);
+        if (process.env.ZOVEX_SMOKE_SUPPORT) {
+          const thread = await api.fetchMyFeedback();
+          console.log(`[smoke] support threadId=${api.supportThreadId()}`
+            + ` ok=${thread.ok} status=${thread.status} messages=${thread.messages.length}`
+            + ` detail=${thread.detail ?? 'none'}`);
+        }
         if (process.env.ZOVEX_SMOKE_SYNC) {
           // End-to-end check of the server-backed library: add, read back,
           // remove, and confirm it is gone. Leaves nothing behind.
