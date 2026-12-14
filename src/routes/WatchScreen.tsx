@@ -36,8 +36,14 @@ export default function WatchScreen() {
   const lastSave = useRef(0);
   const seekRef = useRef<HTMLDivElement>(null);
   const pendingSeek = useRef<number | null>(null);
+  const recovering = useRef(false);
+  /** Position to restore after the stream URL is swapped under the player. */
+  const resumeAfterSwap = useRef<number | null>(null);
 
   const [item, setItem] = useState<MediaItem | null>(() => model.byId.get(id) ?? null);
+  /** The row the stream is built from — fresh from the server when possible. */
+  const [playable, setPlayable] = useState<MediaItem | null>(null);
+  const [detailFailed, setDetailFailed] = useState(false);
   const [src, setSrc] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -63,7 +69,7 @@ export default function WatchScreen() {
   const seekStep = settings?.seekStep ?? 10;
   const isLive = item?.is_live === true;
 
-  const source = useMemo(() => (item ? buildSource(item, origin) : null), [item, origin]);
+  const source = useMemo(() => (playable ? buildSource(playable, origin) : null), [playable, origin]);
 
   const nextEpisode = useMemo(() => {
     if (!item?.series_name) return null;
@@ -76,14 +82,34 @@ export default function WatchScreen() {
     window.setTimeout(() => setHint((h) => (h === text ? null : h)), 1100);
   }, []);
 
-  /* ── Load the item (the catalog copy may be missing on a deep link) ──── */
+  /* ── Load the item ───────────────────────────────────────────────────── */
+  // The catalog copy is only good for the title and artwork. Its video_url is
+  // signed and expires after 24 hours, so a cached row can hold a dead link —
+  // that is what makes playback work one day and fail the next. The stream is
+  // always built from the freshly fetched item; the cached row is used only if
+  // the server cannot be reached at all.
   useEffect(() => {
     let alive = true;
-    const cached = model.byId.get(id);
-    if (cached) setItem(cached);
-    void window.zovex.content.item(id).then((full) => {
-      if (alive && full) setItem((prev) => ({ ...(prev ?? full), ...full }));
-    });
+    const cached = model.byId.get(id) ?? null;
+    setItem(cached);
+    setPlayable(null);
+    setDetailFailed(false);
+    void window.zovex.content.item(id)
+      .then((full) => {
+        if (!alive) return;
+        if (full) {
+          setItem((prev) => ({ ...(prev ?? full), ...full }));
+          setPlayable(full);
+        } else {
+          setDetailFailed(true);
+          setPlayable(cached);
+        }
+      })
+      .catch(() => {
+        if (!alive) return;
+        setDetailFailed(true);
+        setPlayable(cached);
+      });
     return () => { alive = false; };
   }, [id, model.byId]);
 
@@ -91,6 +117,40 @@ export default function WatchScreen() {
     if (source?.url) setSrc(source.url);
     setError(source?.kind === 'none' ? source.reason ?? 'אין מקור וידאו' : null);
   }, [source]);
+
+  /**
+   * Recovers a stream that stopped: asks the server for a fresh signed link,
+   * and if that fails re-reads the item, then resumes where it was. Seeking
+   * into a part of the file the player has not buffered sends a new request
+   * with the old link, which is why an expired one fails mid-playback rather
+   * than at the start.
+   */
+  const recover = useCallback(async (reason: string) => {
+    if (recovering.current) return;
+    recovering.current = true;
+    const video = videoRef.current;
+    const at = video && Number.isFinite(video.currentTime) ? video.currentTime : 0;
+    try {
+      let next: string | null = null;
+      if (src) next = await window.zovex.playback.refreshStream(src).catch(() => null);
+      if (!next) {
+        const full = await window.zovex.content.item(id).catch(() => null);
+        if (full) {
+          setPlayable(full);
+          next = buildSource(full, origin).url;
+        }
+      }
+      if (next && next !== src) {
+        resumeAfterSwap.current = at;
+        setSrc(next);
+        setError(null);
+        return;
+      }
+      setError(reason);
+    } finally {
+      recovering.current = false;
+    }
+  }, [src, id, origin]);
 
   /* ── Attach the stream ───────────────────────────────────────────────── */
   useEffect(() => {
@@ -227,13 +287,12 @@ export default function WatchScreen() {
     const timer = window.setInterval(() => {
       void window.zovex.playback.refreshStream(src).then((fresh) => {
         if (!fresh || fresh === src) return;
+        // Hand the position to the loadedmetadata handler instead of guessing
+        // when the new stream is ready; a fixed delay dropped the viewer back
+        // to the start whenever the swap took longer than it allowed.
         const video = videoRef.current;
-        const at = video?.currentTime ?? 0;
+        resumeAfterSwap.current = video?.currentTime ?? 0;
         setSrc(fresh);
-        window.setTimeout(() => {
-          const v = videoRef.current;
-          if (v && at > 0) { v.currentTime = at; void v.play().catch(() => {}); }
-        }, 400);
       }).catch(() => {});
     }, STREAM_REFRESH_MS);
     return () => window.clearInterval(timer);
@@ -374,6 +433,11 @@ export default function WatchScreen() {
             onLoadedMetadata={(e) => {
               setDuration(e.currentTarget.duration);
               setReady(true);
+              if (resumeAfterSwap.current !== null) {
+                e.currentTarget.currentTime = resumeAfterSwap.current;
+                resumeAfterSwap.current = null;
+                void e.currentTarget.play().catch(() => {});
+              }
               if (pendingSeek.current !== null) {
                 e.currentTarget.currentTime = pendingSeek.current;
                 pendingSeek.current = null;
@@ -385,7 +449,8 @@ export default function WatchScreen() {
               if (nextEpisode && settings?.autoplayNext) navigate(`/watch/${nextEpisode.id}`);
               else setShowNext(Boolean(nextEpisode));
             }}
-            onError={() => setError('לא ניתן לנגן את הקובץ. ייתכן שהקישור פג או שהמקור אינו זמין.')}
+            onError={() => void recover('לא ניתן לנגן את הקובץ. ייתכן שהקישור פג או שהמקור אינו זמין.')}
+            onStalled={() => { if (playing) void recover('השידור נתקע ולא הצלחנו לחדש אותו.'); }}
           />
         )}
       </div>
@@ -406,6 +471,12 @@ export default function WatchScreen() {
       )}
 
       {hint && <div className="player__toast">{hint}</div>}
+
+      {detailFailed && !error && (
+        <div className="player__toast" style={{ top: 112 }}>
+          אין מענה מהשרת — מנגן מקישור שמור, ייתכן שפג תוקפו
+        </div>
+      )}
 
       {/* Error overlay — never a blank black window */}
       {error && (
