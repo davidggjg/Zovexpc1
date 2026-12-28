@@ -59,6 +59,8 @@ export default function WatchScreen() {
   const [resumeAt, setResumeAt] = useState(0);
   const [resumePrompt, setResumePrompt] = useState(false);
   const [resumeAsked, setResumeAsked] = useState(false);
+  /** Playback is ready but the system wants a click first. */
+  const [needsGesture, setNeedsGesture] = useState(false);
 
   const seekStep = settings?.seekStep ?? 10;
   const isLive = item?.is_live === true;
@@ -70,6 +72,30 @@ export default function WatchScreen() {
     const series = model.seriesByKey.get(seriesKey(item.series_name));
     return series ? findNextEpisode(series, item) : null;
   }, [item, model.seriesByKey]);
+
+  /**
+   * Starts playback and treats a rejected promise for what it is.
+   *
+   * play() rejects routinely and harmlessly: swapping the source, calling
+   * load(), or seeking while a play is pending all abort it. Showing a
+   * full-screen failure for that turned ordinary moments into "cannot play
+   * this item" — the player simply has to try again or wait for the gesture.
+   */
+  const safePlay = useCallback(async (): Promise<void> => {
+    const video = videoRef.current;
+    if (!video) return;
+    try {
+      await video.play();
+      setNeedsGesture(false);
+    } catch (err) {
+      const name = err instanceof DOMException ? err.name : '';
+      if (name === 'AbortError') return;            // superseded by a newer load
+      if (name === 'NotAllowedError') { setNeedsGesture(true); return; }
+      if (name === 'NotSupportedError') {
+        setError('הפורמט של הפריט הזה אינו נתמך בנגן.');
+      }
+    }
+  }, []);
 
   const flash = useCallback((text: string) => {
     setHint(text);
@@ -237,8 +263,8 @@ export default function WatchScreen() {
       return;
     }
     video.currentTime = resumeAt;
-    void video.play().catch(() => {});
-  }, [resumeAt, flash]);
+    void safePlay();
+  }, [resumeAt, flash, safePlay]);
 
   const declineResume = useCallback(() => {
     setResumePrompt(false);
@@ -301,7 +327,7 @@ export default function WatchScreen() {
   const togglePlay = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
-    if (video.paused) void video.play().catch(() => setError('הדפדפן חסם את הניגון. לחץ שוב על הפעלה.'));
+    if (video.paused) void safePlay();
     else video.pause();
   }, []);
 
@@ -417,7 +443,7 @@ export default function WatchScreen() {
               if (resumeAfterSwap.current !== null) {
                 e.currentTarget.currentTime = resumeAfterSwap.current;
                 resumeAfterSwap.current = null;
-                void e.currentTarget.play().catch(() => {});
+                void safePlay();
               }
               if (pendingSeek.current !== null) {
                 e.currentTarget.currentTime = pendingSeek.current;
@@ -445,9 +471,16 @@ export default function WatchScreen() {
 
       {source?.kind !== 'embed' && ready && !playing && !waiting && !error && (
         <div className="player__center">
-          <button type="button" className="player__bigplay" onClick={togglePlay} aria-label="נגן">
-            <Play size={34} fill="currentColor" />
-          </button>
+          <div style={{ display: 'grid', justifyItems: 'center', gap: 14, pointerEvents: 'auto' }}>
+            <button type="button" className="player__bigplay" onClick={togglePlay} aria-label="נגן">
+              <Play size={34} fill="currentColor" />
+            </button>
+            {needsGesture && (
+              <span style={{ fontSize: 'var(--fs-sm)', color: 'rgba(255,255,255,.72)' }}>
+                לחץ כדי להתחיל
+              </span>
+            )}
+          </div>
         </div>
       )}
 

@@ -132,7 +132,12 @@ async function fetchUpstream(url: string, request: Request): Promise<Response> {
   if (range) headers.set('range', range);
   // The server identifies the app, not the page that asked.
   headers.set('user-agent', 'ZovexDesktop');
-  return net.fetch(url, { method: 'GET', headers, redirect: 'follow' });
+  // The player opens a request for the whole file, then cancels it as soon as
+  // it has what it needs — and does the same on every seek. Without passing
+  // the cancellation on, each of those would leave a download of the entire
+  // film running here, eating bandwidth and memory for the rest of the
+  // session.
+  return net.fetch(url, { method: 'GET', headers, redirect: 'follow', signal: request.signal });
 }
 
 export function registerStreamProtocol(): void {
@@ -143,6 +148,10 @@ export function registerStreamProtocol(): void {
     const kind = parsed.hostname;           // "v" for a video, "s" for a segment
     const token = parsed.pathname.replace(/^\/+/, '');
     if (!token) return new Response('not found', { status: 404 });
+
+    if (process.env.ZOVEX_PROXY_LOG) {
+      console.log(`[proxy] ${request.method} ${kind}/${token.slice(0, 6)} range=${request.headers.get('range') ?? '-'}`);
+    }
 
     try {
       if (kind === 's') {
@@ -169,6 +178,10 @@ export function registerStreamProtocol(): void {
         if (fresh) upstream = await fetchUpstream(fresh, request);
       }
 
+      if (process.env.ZOVEX_PROXY_LOG) {
+        console.log(`[proxy] upstream ${upstream.status} len=${upstream.headers.get('content-length') ?? '-'}`
+          + ` range=${upstream.headers.get('content-range') ?? '-'} type=${upstream.headers.get('content-type') ?? '-'}`);
+      }
       const current = videos.get(token)?.url ?? entry.url;
       if (isHlsUrl(current) && upstream.ok) {
         const body = rewritePlaylist(await upstream.text(), current);

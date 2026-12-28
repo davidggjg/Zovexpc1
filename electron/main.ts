@@ -126,6 +126,8 @@ function createWindow(): void {
       webSecurity: true,
       spellcheck: false,
       backgroundThrottling: false,
+      // This is a media player: video may start without a click first.
+      autoplayPolicy: 'no-user-gesture-required',
     },
   });
 
