@@ -50,27 +50,29 @@
   color: #fff;
 }
 
-.seek { position: relative; height: 18px; display: flex; align-items: center; cursor: pointer; }
+.seek {
+  position: relative; height: 18px; display: flex; align-items: center; cursor: pointer;
+  direction: ltr; /* the timeline is time, not text: it always runs left to right */
+}
 .seek__track { position: relative; height: 4px; width: 100%; border-radius: var(--r-full); background: rgba(255,255,255,.22); overflow: hidden; }
 .seek:hover .seek__track { height: 6px; }
 .seek__track, .seek:hover .seek__track { transition: height var(--t-fast) var(--ease-out); }
-.seek__buffer { position: absolute; inset-block: 0; inset-inline-start: 0; background: rgba(255,255,255,.3); }
-.seek__fill { position: absolute; inset-block: 0; inset-inline-start: 0; background: var(--accent); }
+.seek__buffer { position: absolute; inset-block: 0; left: 0; background: rgba(255,255,255,.3); }
+.seek__fill { position: absolute; inset-block: 0; left: 0; background: var(--accent); }
 .seek__dot {
   position: absolute; top: 50%; width: 13px; height: 13px; border-radius: 50%;
-  background: #fff; transform: translate(50%, -50%); box-shadow: 0 1px 6px rgba(0,0,0,.5);
+  background: #fff; transform: translate(-50%, -50%); box-shadow: 0 1px 6px rgba(0,0,0,.5);
   opacity: 0; transition: opacity var(--t-fast) var(--ease-out);
 }
-html[dir="ltr"] .seek__dot { transform: translate(-50%, -50%); }
 .seek:hover .seek__dot { opacity: 1; }
 .seek__ghost {
   position: absolute; bottom: 24px;
-  transform: translateX(50%);
+  transform: translateX(-50%);
   padding: 3px 8px; border-radius: var(--r-sm);
   background: rgba(10,12,18,.92); border: 1px solid rgba(255,255,255,.12);
   font-size: var(--fs-xs); font-variant-numeric: tabular-nums; pointer-events: none;
 }
-html[dir="ltr"] .seek__ghost { transform: translateX(-50%); }
+
 
 .player__controls {
   display: flex; align-items: center; gap: var(--s-2);
@@ -89,6 +91,7 @@ html[dir="ltr"] .seek__ghost { transform: translateX(-50%); }
 .player__btn--primary { width: 46px; height: 46px; }
 
 .volume { display: flex; align-items: center; gap: var(--s-2); }
+.volume__slider { direction: ltr; }
 .volume__slider { width: 0; opacity: 0; transition: width var(--t-base) var(--ease-out), opacity var(--t-fast); }
 .volume:hover .volume__slider, .volume:focus-within .volume__slider { width: 84px; opacity: 1; }
 

@@ -51,7 +51,13 @@ const api = {
     addFavorite: (id: string, title: string, thumb: string): Promise<boolean> =>
       ipcRenderer.invoke('favorites:add', { id, title, thumb }),
     removeFavorite: (id: string): Promise<boolean> => ipcRenderer.invoke('favorites:remove', id),
-    refreshStream: (src: string): Promise<string | null> => ipcRenderer.invoke('stream:refresh', src),
+    /**
+     * Resolves an item to a playable handle. The signed URL stays in the main
+     * process; what comes back is an opaque zvstream:// address.
+     */
+    openStream: (id: string): Promise<{ kind: string; url: string | null; reason?: string }> =>
+      ipcRenderer.invoke('stream:open', id),
+    releaseStreams: (): Promise<boolean> => ipcRenderer.invoke('stream:release'),
     keepAwake: (on: boolean): Promise<boolean> => ipcRenderer.invoke('power:keepAwake', on),
   },
   server: {

@@ -5,10 +5,11 @@
  * integration off and sandboxing on. It never touches the network or the disk
  * directly; everything goes through the narrow, typed IPC surface in preload.
  */
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, powerSaveBlocker, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, globalShortcut, protocol, ipcMain, Menu, nativeImage, powerSaveBlocker, screen, shell, Tray } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import * as api from './api';
+import { clearStreamTokens, openStream, registerStreamProtocol, STREAM_SCHEME_PRIVILEGES } from './stream-proxy';
 import * as auth from './auth';
 import {
   cacheSizeBytes, clearCatalogCache, currentUserId, DEFAULT_SETTINGS, getAuth, getSettings,
@@ -51,6 +52,8 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
 }
+
+protocol.registerSchemesAsPrivileged([STREAM_SCHEME_PRIVILEGES]);
 
 loadStore();
 if (!getSettings().hardwareAcceleration) app.disableHardwareAcceleration();
@@ -150,7 +153,10 @@ function createWindow(): void {
     if (level >= 2) logProblem(`console: ${message} (${sourceId}:${line})`);
   });
   mainWindow.webContents.on('did-fail-load', (_e, code, desc, url) => {
-    logProblem(`load failed ${code} ${desc} ${url}`);
+    // Only the origin: a full URL here could carry a signed stream link.
+    let where = 'unknown';
+    try { where = new URL(url).origin; } catch { /* keep the placeholder */ }
+    logProblem(`load failed ${code} ${desc} ${where}`);
   });
   mainWindow.webContents.on('preload-error', (_e, preloadPath, error) => {
     logProblem(`preload error ${preloadPath}: ${error.message}`);
@@ -270,6 +276,27 @@ function runSmokeTest(target: string): void {
             + ` continueRows=${continueRows.length}`
             + ` sample=${JSON.stringify(history[0] ?? null).slice(0, 160)}`);
         }
+        if (process.env.ZOVEX_SMOKE_STREAM) {
+          // Exercise the proxy from the page: the address must be opaque and
+          // the bytes must still arrive.
+          const probe = await win.webContents.executeJavaScript(`(async () => {
+            const v = document.querySelector('video');
+            if (!v) return { ok: false, why: 'no video element' };
+            const src = v.currentSrc || v.src || '';
+            const state = { scheme: src.split(':')[0], leaks: /duckdns|megogo|amazzin|immergo/.test(src),
+                            readyState: v.readyState, buffered: v.buffered.length,
+                            seconds: v.buffered.length ? +(v.buffered.end(0) - v.buffered.start(0)).toFixed(1) : 0,
+                            err: v.error ? v.error.code : null };
+            if (src.startsWith('blob:')) return { ok: true, via: 'mediasource', ...state };
+            try {
+              const r = await fetch(src, { headers: { Range: 'bytes=0-4095' } });
+              const type = r.headers.get('content-type') || '';
+              const len = (await r.arrayBuffer()).byteLength;
+              return { ok: true, via: 'direct', status: r.status, type, len, ...state };
+            } catch (e) { return { ok: false, why: String(e), ...state }; }
+          })()`);
+          console.log(`[smoke] stream ${JSON.stringify(probe)}`);
+        }
         const image = await win.webContents.capturePage();
         fs.writeFileSync(target, image.toPNG());
         console.log(`[smoke] splashOpen=${Boolean(splashWindow && !splashWindow.isDestroyed())} heading=${String(title).trim().slice(0, 60)} cards=${cards} rows=${rows}`);
@@ -345,7 +372,7 @@ function installMenu(): void {
         { role: 'togglefullscreen', label: 'מסך מלא' },
         { role: 'zoomIn', label: 'הגדל' }, { role: 'zoomOut', label: 'הקטן' }, { role: 'resetZoom', label: 'איפוס תצוגה' },
         { type: 'separator' },
-        { role: 'toggleDevTools', label: 'כלי פיתוח' },
+        ...(DEV || getSettings().devTools ? [{ role: 'toggleDevTools' as const, label: 'כלי פיתוח' }] : []),
       ],
     },
   ]));
@@ -396,7 +423,8 @@ function registerIpc(): void {
   ipcMain.handle('auth:status', () => api.authStatus());
   ipcMain.handle('auth:reauth', () => api.reauthenticate());
   ipcMain.handle('account:migrate', () => api.migrateLegacyAccount());
-  ipcMain.handle('stream:refresh', (_e, src: string) => api.refreshStream(String(src)));
+  ipcMain.handle('stream:open', (_e, id: string) => openStream(String(id)));
+  ipcMain.handle('stream:release', () => { clearStreamTokens(); return true; });
 
   // Misc server
   ipcMain.handle('app:serverVersion', () => api.fetchAppVersion());
@@ -462,6 +490,7 @@ function registerIpc(): void {
 // ── Lifecycle ───────────────────────────────────────────────────────────────
 
 void app.whenReady().then(() => {
+  registerStreamProtocol();
   installMenu();
   registerIpc();
   if (getSettings().showSplash) createSplash();
@@ -469,8 +498,13 @@ void app.whenReady().then(() => {
   if (getSettings().minimizeToTray) buildTray();
   if (process.env.ZOVEX_SMOKE) runSmokeTest(process.env.ZOVEX_SMOKE);
 
-  globalShortcut.register('CommandOrControl+Shift+I', () => mainWindow?.webContents.toggleDevTools());
-  globalShortcut.register('F12', () => mainWindow?.webContents.toggleDevTools());
+  // Not bound in a shipped build: the network panel would show the proxied
+  // requests and anything else the page holds. Settings has a switch for it,
+  // and the recovery screen can always open it.
+  if (DEV || getSettings().devTools) {
+    globalShortcut.register('CommandOrControl+Shift+I', () => mainWindow?.webContents.toggleDevTools());
+    globalShortcut.register('F12', () => mainWindow?.webContents.toggleDevTools());
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

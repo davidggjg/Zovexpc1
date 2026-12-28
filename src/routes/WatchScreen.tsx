@@ -7,17 +7,14 @@ import {
 } from 'lucide-react';
 import type { MediaItem } from '@shared/types';
 import { useCatalog } from '@/lib/CatalogProvider';
-import { serverOrigin, useApp } from '@/store/app';
+import { useApp } from '@/store/app';
 import { useLibrary } from '@/store/library';
-import { buildSource } from '@/lib/source';
 import { episodeLabel, findNextEpisode, seriesKey } from '@/lib/catalog';
 import { formatDuration } from '@/lib/format';
 import { Button } from '@/components/ui/primitives';
 import './player.css';
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
-/** Signed stream links expire; refresh well before they do. */
-const STREAM_REFRESH_MS = 25 * 60 * 1000;
 const SAVE_EVERY_MS = 10000;
 
 export default function WatchScreen() {
@@ -41,8 +38,6 @@ export default function WatchScreen() {
   const resumeAfterSwap = useRef<number | null>(null);
 
   const [item, setItem] = useState<MediaItem | null>(() => model.byId.get(id) ?? null);
-  /** The row the stream is built from — fresh from the server when possible. */
-  const [playable, setPlayable] = useState<MediaItem | null>(null);
   const [detailFailed, setDetailFailed] = useState(false);
   const [src, setSrc] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -65,11 +60,10 @@ export default function WatchScreen() {
   const [resumePrompt, setResumePrompt] = useState(false);
   const [resumeAsked, setResumeAsked] = useState(false);
 
-  const origin = serverOrigin();
   const seekStep = settings?.seekStep ?? 10;
   const isLive = item?.is_live === true;
 
-  const source = useMemo(() => (playable ? buildSource(playable, origin) : null), [playable, origin]);
+  const [source, setSource] = useState<{ kind: string; url: string | null; reason?: string } | null>(null);
 
   const nextEpisode = useMemo(() => {
     if (!item?.series_name) return null;
@@ -83,47 +77,57 @@ export default function WatchScreen() {
   }, []);
 
   /* ── Load the item ───────────────────────────────────────────────────── */
-  // The catalog copy is only good for the title and artwork. Its video_url is
-  // signed and expires after 24 hours, so a cached row can hold a dead link —
-  // that is what makes playback work one day and fail the next. The stream is
-  // always built from the freshly fetched item; the cached row is used only if
-  // the server cannot be reached at all.
+  // Only for the title, the artwork and the episode line. Playback does not
+  // come from here at all — see the stream handle below.
   useEffect(() => {
     let alive = true;
     const cached = model.byId.get(id) ?? null;
     setItem(cached);
-    setPlayable(null);
     setDetailFailed(false);
     void window.zovex.content.item(id)
       .then((full) => {
         if (!alive) return;
         if (full) {
           setItem((prev) => ({ ...(prev ?? full), ...full }));
-          setPlayable(full);
         } else {
           setDetailFailed(true);
-          setPlayable(cached);
         }
       })
       .catch(() => {
         if (!alive) return;
         setDetailFailed(true);
-        setPlayable(cached);
       });
     return () => { alive = false; };
   }, [id, model.byId]);
 
+  // Ask the main process for a playable handle. The signed URL never reaches
+  // this side, so it cannot leak through the DOM, the dev tools or a copied
+  // link; what we get is an opaque address that only this app can use.
   useEffect(() => {
-    if (source?.url) setSrc(source.url);
-    setError(source?.kind === 'none' ? source.reason ?? 'אין מקור וידאו' : null);
-  }, [source]);
+    let alive = true;
+    setSource(null);
+    setSrc(null);
+    setError(null);
+    void window.zovex.playback.openStream(id)
+      .then((opened) => {
+        if (!alive) return;
+        setSource(opened);
+        if (opened.url) setSrc(opened.url);
+        else setError(opened.reason ?? 'אין מקור וידאו לפריט הזה');
+      })
+      .catch(() => {
+        if (!alive) return;
+        setError('לא הצלחנו להגיע לשרת כדי לפתוח את הווידאו.');
+      });
+    return () => { alive = false; };
+  }, [id]);
+
+  // Hand the handles back when leaving the player.
+  useEffect(() => () => { void window.zovex.playback.releaseStreams(); }, []);
 
   /**
-   * Recovers a stream that stopped: asks the server for a fresh signed link,
-   * and if that fails re-reads the item, then resumes where it was. Seeking
-   * into a part of the file the player has not buffered sends a new request
-   * with the old link, which is why an expired one fails mid-playback rather
-   * than at the start.
+   * Recovers a stream that stopped. The proxy renews an expired signature by
+   * itself, so this only has to ask for a new handle; the position is kept.
    */
   const recover = useCallback(async (reason: string) => {
     if (recovering.current) return;
@@ -131,26 +135,21 @@ export default function WatchScreen() {
     const video = videoRef.current;
     const at = video && Number.isFinite(video.currentTime) ? video.currentTime : 0;
     try {
-      let next: string | null = null;
-      if (src) next = await window.zovex.playback.refreshStream(src).catch(() => null);
-      if (!next) {
-        const full = await window.zovex.content.item(id).catch(() => null);
-        if (full) {
-          setPlayable(full);
-          next = buildSource(full, origin).url;
-        }
-      }
-      if (next && next !== src) {
+      const opened = await window.zovex.playback.openStream(id);
+      if (opened.url) {
         resumeAfterSwap.current = at;
-        setSrc(next);
+        setSource(opened);
+        setSrc(opened.url);
         setError(null);
         return;
       }
+      setError(opened.reason ?? reason);
+    } catch {
       setError(reason);
     } finally {
       recovering.current = false;
     }
-  }, [src, id, origin]);
+  }, [id]);
 
   /* ── Attach the stream ───────────────────────────────────────────────── */
   useEffect(() => {
@@ -281,23 +280,6 @@ export default function WatchScreen() {
     }
   }, [persist]);
 
-  /* ── Signed-URL refresh for long sessions ────────────────────────────── */
-  useEffect(() => {
-    if (!src || source?.kind === 'embed') return;
-    const timer = window.setInterval(() => {
-      void window.zovex.playback.refreshStream(src).then((fresh) => {
-        if (!fresh || fresh === src) return;
-        // Hand the position to the loadedmetadata handler instead of guessing
-        // when the new stream is ready; a fixed delay dropped the viewer back
-        // to the start whenever the swap took longer than it allowed.
-        const video = videoRef.current;
-        resumeAfterSwap.current = video?.currentTime ?? 0;
-        setSrc(fresh);
-      }).catch(() => {});
-    }, STREAM_REFRESH_MS);
-    return () => window.clearInterval(timer);
-  }, [src, source]);
-
   /* ── Video element wiring ────────────────────────────────────────────── */
   useEffect(() => {
     const video = videoRef.current;
@@ -335,8 +317,7 @@ export default function WatchScreen() {
     const video = videoRef.current;
     if (!el || !video || !Number.isFinite(video.duration)) return;
     const rect = el.getBoundingClientRect();
-    const raw = (clientX - rect.left) / rect.width;
-    const ratio = document.dir === 'rtl' ? 1 - raw : raw;
+    const ratio = (clientX - rect.left) / rect.width;
     video.currentTime = Math.min(Math.max(0, ratio * video.duration), video.duration);
   };
 
@@ -358,8 +339,8 @@ export default function WatchScreen() {
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       switch (e.key) {
         case ' ': case 'k': case 'K': e.preventDefault(); togglePlay(); break;
-        case 'ArrowRight': e.preventDefault(); seekBy(document.dir === 'rtl' ? -seekStep : seekStep); break;
-        case 'ArrowLeft': e.preventDefault(); seekBy(document.dir === 'rtl' ? seekStep : -seekStep); break;
+        case 'ArrowRight': e.preventDefault(); seekBy(seekStep); break;
+        case 'ArrowLeft': e.preventDefault(); seekBy(-seekStep); break;
         case 'j': case 'J': seekBy(-30); break;
         case 'l': case 'L': seekBy(30); break;
         case 'ArrowUp': e.preventDefault(); setVolume((v) => { const n = Math.min(1, v + 0.05); flash(`עוצמה ${Math.round(n * 100)}%`); return n; }); break;
@@ -474,7 +455,7 @@ export default function WatchScreen() {
 
       {detailFailed && !error && (
         <div className="player__toast" style={{ top: 112 }}>
-          אין מענה מהשרת — מנגן מקישור שמור, ייתכן שפג תוקפו
+          אין מענה מהשרת — חלק מהפרטים עשויים להיות חסרים
         </div>
       )}
 
@@ -484,27 +465,13 @@ export default function WatchScreen() {
           <div className="player__overlay-card">
             <h2>לא ניתן לנגן את הפריט</h2>
             <p>{error}</p>
-            {src && <code>{src.slice(0, 160)}</code>}
             <div style={{ display: 'flex', gap: 12, marginTop: 8 }}>
               <Button
                 variant="primary"
-                onClick={() => {
-                  setError(null);
-                  if (src) {
-                    void window.zovex.playback.refreshStream(src).then((fresh) => {
-                      if (fresh) setSrc(fresh);
-                      else videoRef.current?.load();
-                    });
-                  }
-                }}
+                onClick={() => void recover('הניסיון לא הצליח. נסה שוב בעוד רגע.')}
               >
                 נסה שוב
               </Button>
-              {source?.url && (
-                <Button variant="secondary" onClick={() => void window.zovex.app.openExternal(source.url!)}>
-                  פתח בדפדפן
-                </Button>
-              )}
               <Button variant="ghost" onClick={leave}>חזור</Button>
             </div>
           </div>
@@ -565,8 +532,7 @@ export default function WatchScreen() {
               onClick={(e) => seekTo(e.clientX)}
               onMouseMove={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
-                const raw = (e.clientX - rect.left) / rect.width;
-                const ratio = document.dir === 'rtl' ? 1 - raw : raw;
+                const ratio = (e.clientX - rect.left) / rect.width;
                 setHoverTime({ x: e.clientX - rect.left, t: ratio * duration });
               }}
               onMouseLeave={() => setHoverTime(null)}
@@ -575,9 +541,9 @@ export default function WatchScreen() {
                 <div className="seek__buffer" style={{ width: `${bufPct}%` }} />
                 <div className="seek__fill" style={{ width: `${pct}%` }} />
               </div>
-              <div className="seek__dot" style={{ insetInlineStart: `${pct}%` }} />
+              <div className="seek__dot" style={{ left: `${pct}%` }} />
               {hoverTime && Number.isFinite(hoverTime.t) && (
-                <div className="seek__ghost" style={{ insetInlineStart: hoverTime.x }}>
+                <div className="seek__ghost" style={{ left: hoverTime.x }}>
                   {formatDuration(hoverTime.t)}
                 </div>
               )}

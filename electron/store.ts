@@ -73,6 +73,7 @@ export const DEFAULT_SETTINGS: Settings = {
   accountId: null,
   legacyAccountId: null,
   showSplash: true,
+  devTools: false,
 };
 
 let settings: Settings = DEFAULT_SETTINGS;

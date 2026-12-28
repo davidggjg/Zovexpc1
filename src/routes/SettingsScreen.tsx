@@ -406,6 +406,16 @@ export default function SettingsScreen() {
               onChange={(v) => { patch({ hardwareAcceleration: v }); toast({ title: 'השינוי ייכנס לתוקף בהפעלה הבאה', tone: 'warning' }); }}
             />
           </Row>
+          <Row
+            label="כלי פיתוח"
+            hint="פותח את Ctrl+Shift+I ו-F12. השאר כבוי: כלי הפיתוח חושפים את בקשות הרשת של האפליקציה. דורש הפעלה מחדש."
+          >
+            <Switch
+              label="כלי פיתוח"
+              checked={settings.devTools}
+              onChange={(v) => { patch({ devTools: v }); toast({ title: 'השינוי ייכנס לתוקף בהפעלה הבאה', tone: 'warning' }); }}
+            />
+          </Row>
           <Row label="הפעל מחדש את האפליקציה">
             <Button variant="secondary" size="sm" onClick={() => void window.zovex.app.relaunch()}>הפעל מחדש</Button>
           </Row>

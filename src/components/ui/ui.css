@@ -113,12 +113,13 @@ html[dir="ltr"] .switch { --dir: -1; }
 .switch:disabled { opacity: .45; cursor: not-allowed; }
 
 /* ── Slider ─────────────────────────────────────────────────────────────── */
-.slider { -webkit-appearance: none; appearance: none; width: 100%; height: 18px; background: none; cursor: pointer; }
+.slider {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 18px;
+  background: none; cursor: pointer;
+  direction: ltr; /* a level, like a timeline, reads low-to-high left to right */
+}
 .slider::-webkit-slider-runnable-track {
   height: 4px; border-radius: var(--r-full);
-  background: linear-gradient(to left, var(--accent) var(--fill, 0%), var(--bg-surface-3) var(--fill, 0%));
-}
-html[dir="ltr"] .slider::-webkit-slider-runnable-track {
   background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--bg-surface-3) var(--fill, 0%));
 }
 .slider::-webkit-slider-thumb {

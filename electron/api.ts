@@ -476,14 +476,6 @@ export async function fetchMyFeedback(): Promise<SupportThread> {
   return { ok: true, messages, status: res.status };
 }
 
-/** Signed stream URLs expire; the server hands back a fresh one. */
-export async function refreshStream(currentSrc: string): Promise<string | null> {
-  const res = await json<{ hls_url?: string; url?: string }>('/api/refresh-stream', {
-    method: 'POST', body: { current_src: currentSrc }, retries: 1, timeoutMs: 15000,
-  });
-  return res.data?.hls_url ?? res.data?.url ?? null;
-}
-
 /** Lightweight connectivity probe used by the error screen's retry button. */
 export async function ping(): Promise<{ ok: boolean; ms: number; status: number }> {
   const started = Date.now();

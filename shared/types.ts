@@ -129,6 +129,8 @@ export interface Settings {
   /** A pre-migration "g_<sub>" id whose data still needs moving across. */
   legacyAccountId: string | null;
   showSplash: boolean;
+  /** Opens the developer tools to keyboard shortcuts. Off in a normal install. */
+  devTools: boolean;
 }
 
 export interface GoogleProfile {
