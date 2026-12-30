@@ -10,6 +10,14 @@ on:
         description: 'Publish a GitHub Release with the installer'
         type: boolean
         default: true
+      mandatory:
+        description: 'Force this update: older versions stop working until it is installed'
+        type: boolean
+        default: false
+      notes:
+        description: 'What changed (shown in the update prompt)'
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -82,6 +90,20 @@ jobs:
         shell: bash
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
+      - name: Write the update feed
+        shell: bash
+        run: |
+          # The app reads this from the release's permanent "latest" address.
+          cat > release/update.json <<JSON
+          {
+            "version": "${{ steps.meta.outputs.version }}",
+            "mandatory": ${{ github.event.inputs.mandatory == 'true' }},
+            "notes": ${{ toJSON(github.event.inputs.notes) }},
+            "url": "https://github.com/${{ github.repository }}/releases/latest/download/ZOVEX-Setup.exe"
+          }
+          JSON
+          cat release/update.json
+
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
@@ -109,7 +131,9 @@ jobs:
             ההתקנה יוצרת קיצור דרך בשולחן העבודה ובתפריט Start.
 
             נבנה מהענף `${{ github.ref_name }}` · commit `${{ github.sha }}`
-          files: release/*.exe
+          files: |
+            release/*.exe
+            release/update.json
           draft: false
           prerelease: false
         env:

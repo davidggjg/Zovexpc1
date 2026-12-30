@@ -34,6 +34,10 @@ export default function WatchScreen() {
   const seekRef = useRef<HTMLDivElement>(null);
   const pendingSeek = useRef<number | null>(null);
   const recovering = useRef(false);
+  const recoverRef = useRef<((reason: string) => Promise<void>) | null>(null);
+  /** Last time playback actually advanced, for the stall watchdog. */
+  const lastAdvance = useRef({ at: Date.now(), time: 0 });
+  const stallStrikes = useRef(0);
   /** Position to restore after the stream URL is swapped under the player. */
   const resumeAfterSwap = useRef<number | null>(null);
 
@@ -134,6 +138,7 @@ export default function WatchScreen() {
     setSource(null);
     setSrc(null);
     setError(null);
+    stallStrikes.current = 0;
     void window.zovex.playback.openStream(id)
       .then((opened) => {
         if (!alive) return;
@@ -177,6 +182,87 @@ export default function WatchScreen() {
     }
   }, [id]);
 
+  useEffect(() => { recoverRef.current = recover; }, [recover]);
+
+  /**
+   * Stall watchdog.
+   *
+   * A live stream can keep its connection and simply stop advancing: the
+   * player still reports that it is playing while the picture is frozen.
+   * Nothing in the media stack raises an error for that, so it is caught by
+   * watching the clock and escalating — first a nudge back to the live edge,
+   * then a full reopen.
+   */
+  useEffect(() => {
+    if (!src || source?.kind === 'embed') return undefined;
+    lastAdvance.current = { at: Date.now(), time: 0 };
+    // Strikes belong to the item, not to the stream: a retry replaces the
+    // stream, and resetting here would let the player retry for ever instead
+    // of eventually admitting it cannot start.
+
+    const timer = window.setInterval(() => {
+      const video = videoRef.current;
+      if (!video || video.ended || document.hidden) {
+        lastAdvance.current.at = Date.now();
+        return;
+      }
+
+      // A stream that never starts is the quiet failure: no error is raised,
+      // the picture stays black and nothing in the media stack retries. The
+      // website recovers from it because a person reloads the page; here the
+      // player has to do it itself.
+      if (video.readyState === 0 && !video.buffered.length) {
+        if (Date.now() - lastAdvance.current.at < 15000) return;
+        lastAdvance.current.at = Date.now();
+        stallStrikes.current += 1;
+        if (stallStrikes.current <= 2) {
+          flash('הטעינה נתקעה — מנסה שוב…');
+          void recoverRef.current?.('השידור לא התחיל.');
+        } else {
+          setError('לא הצלחנו להתחיל את השידור. נסה שוב בעוד רגע.');
+        }
+        return;
+      }
+
+      if (video.paused) {
+        lastAdvance.current.at = Date.now();
+        return;
+      }
+      const now = Date.now();
+      if (video.currentTime > lastAdvance.current.time + 0.25) {
+        lastAdvance.current = { at: now, time: video.currentTime };
+        stallStrikes.current = 0;
+        return;
+      }
+      if (now - lastAdvance.current.at < 12000) return;
+
+      lastAdvance.current.at = now;
+      stallStrikes.current += 1;
+      const hls = hlsRef.current;
+      if (stallStrikes.current <= 2 && hls) {
+        // Waiting on a segment that never arrives is the common case, and the
+        // newest one usually is there.
+        try {
+          hls.startLoad();
+          const end = video.buffered.length ? video.buffered.end(video.buffered.length - 1) : 0;
+          if (end > video.currentTime + 1) video.currentTime = end - 0.5;
+          void video.play().catch(() => {});
+          flash('מחדש את השידור…');
+          return;
+        } catch { /* fall through to a full reopen */ }
+      }
+      if (stallStrikes.current <= 2) {
+        video.load();
+        void video.play().catch(() => {});
+        return;
+      }
+      stallStrikes.current = 0;
+      void recoverRef.current?.('השידור נתקע. מנסים להתחבר מחדש…');
+    }, 4000);
+
+    return () => window.clearInterval(timer);
+  }, [src, source, flash]);
+
   /* ── Attach the stream ───────────────────────────────────────────────── */
   useEffect(() => {
     const video = videoRef.current;
@@ -192,27 +278,54 @@ export default function WatchScreen() {
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
-        backBufferLength: 60,          // keep memory bounded on long sessions
-        maxBufferLength: 40,
+        // A live channel comes from someone else's CDN over a home line, so
+        // it is worth holding a wide buffer: the default tuning is aimed at
+        // video on demand and rebuffers on every hiccup.
+        maxBufferLength: isLive ? 30 : 40,
+        backBufferLength: isLive ? 30 : 60,   // bounded memory on long sessions
+        maxMaxBufferLength: 120,
+        liveSyncDurationCount: 4,             // stay a few segments behind the edge
+        liveMaxLatencyDurationCount: 12,
         manifestLoadingTimeOut: 20000,
+        manifestLoadingMaxRetry: 6,
+        manifestLoadingRetryDelay: 500,
+        levelLoadingTimeOut: 20000,
+        levelLoadingMaxRetry: 6,
         fragLoadingTimeOut: 30000,
+        fragLoadingMaxRetry: 8,
+        fragLoadingRetryDelay: 500,
+        appendErrorMaxRetry: 5,
       });
       hlsRef.current = hls;
       hls.loadSource(src);
       hls.attachMedia(video);
+
       hls.on(Hls.Events.ERROR, (_e, data) => {
-        if (!data.fatal) return;
+        // Kept for the diagnostics in the recovery screen: details only, no
+        // addresses.
+        const log = ((window as unknown as { __zvHls?: string[] }).__zvHls ??= []);
+        log.push(`${data.fatal ? 'fatal ' : ''}${data.type}/${data.details}`);
+        if (log.length > 20) log.shift();
+        if (!data.fatal) {
+          // A stalled buffer is not fatal but will sit there for ever unless
+          // the loader is poked; this is the usual way a live channel freezes.
+          if (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
+            try { hls.startLoad(); } catch { /* the fatal branch will handle it */ }
+          }
+          return;
+        }
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
         else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
-        else setError('השידור נקטע ולא ניתן לשחזר אותו.');
+        else void recoverRef.current?.('השידור נקטע ולא ניתן לשחזר אותו.');
       });
+
       return () => { hls.destroy(); hlsRef.current = null; };
     }
 
     video.src = src;
     video.load();
     return () => { video.removeAttribute('src'); video.load(); };
-  }, [src, source]);
+  }, [src, source, isLive]);
 
   /* ── Resume point ────────────────────────────────────────────────────── */
   // Looked up as soon as the item is known, independently of the media

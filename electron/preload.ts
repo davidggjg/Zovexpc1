@@ -9,6 +9,7 @@ import type {
   AppVersionInfo, AuthState, AuthStatus, CatalogPayload, EpgProgram, FavoriteEntry,
   GoogleProfile, HistoryEntry, MediaItem, Settings, SupportResult, SupportThread, WindowState,
 } from '../shared/types';
+import type { UpdateInfo } from './updater';
 
 const api = {
   settings: {
@@ -81,6 +82,15 @@ const api = {
       const listener = (_e: unknown, s: WindowState) => cb(s);
       ipcRenderer.on('window:state', listener);
       return () => ipcRenderer.removeListener('window:state', listener);
+    },
+  },
+  update: {
+    check: (force?: boolean): Promise<UpdateInfo | null> => ipcRenderer.invoke('update:check', force),
+    install: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('update:install'),
+    onProgress: (cb: (p: { received: number; total: number }) => void): (() => void) => {
+      const listener = (_e: unknown, p: { received: number; total: number }) => cb(p);
+      ipcRenderer.on('update:progress', listener);
+      return () => ipcRenderer.removeListener('update:progress', listener);
     },
   },
   app: {

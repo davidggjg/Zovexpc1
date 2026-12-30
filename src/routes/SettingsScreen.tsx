@@ -407,6 +407,24 @@ export default function SettingsScreen() {
             />
           </Row>
           <Row
+            label="הגנה על קישורי הווידאו"
+            hint="האתר והטלפון מנגנים ישירות מהמקור. הגנה מעבירה את הניגון דרך האפליקציה כך שהכתובות לא נחשפות — אבל מוסיפה שכבה שעלולה לגרום לתקיעות, בעיקר בשידורים חיים."
+          >
+            <Select
+              value={settings.linkProtection}
+              onChange={(e) => {
+                patch({ linkProtection: e.target.value as Settings['linkProtection'] });
+                toast({ title: 'ייכנס לתוקף בפתיחת הפריט הבא', tone: 'default' });
+              }}
+              aria-label="הגנה על קישורים"
+            >
+              <option value="all">הכול מוגן</option>
+              <option value="vod">סרטים וסדרות בלבד</option>
+              <option value="off">כבוי — ניגון ישיר</option>
+            </Select>
+          </Row>
+
+          <Row
             label="כלי פיתוח"
             hint="פותח את Ctrl+Shift+I ו-F12. השאר כבוי: כלי הפיתוח חושפים את בקשות הרשת של האפליקציה. דורש הפעלה מחדש."
           >

@@ -74,6 +74,7 @@ export const DEFAULT_SETTINGS: Settings = {
   legacyAccountId: null,
   showSplash: true,
   devTools: false,
+  linkProtection: 'vod',
 };
 
 let settings: Settings = DEFAULT_SETTINGS;

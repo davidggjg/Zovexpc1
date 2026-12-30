@@ -131,6 +131,14 @@ export interface Settings {
   showSplash: boolean;
   /** Opens the developer tools to keyboard shortcuts. Off in a normal install. */
   devTools: boolean;
+  /**
+   * How much playback goes through the app's own pipe instead of straight to
+   * the source. 'all' hides every address but puts the app between the player
+   * and the stream; 'vod' does that only for films and episodes, where it also
+   * renews expired links, and lets live channels play the way the website
+   * does; 'off' plays everything directly, exactly like the website.
+   */
+  linkProtection: 'all' | 'vod' | 'off';
 }
 
 export interface GoogleProfile {

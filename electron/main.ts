@@ -10,6 +10,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import * as api from './api';
 import { clearStreamTokens, openStream, registerStreamProtocol, STREAM_SCHEME_PRIVILEGES } from './stream-proxy';
+import { checkForUpdate, downloadAndInstall } from './updater';
 import * as auth from './auth';
 import {
   cacheSizeBytes, clearCatalogCache, currentUserId, DEFAULT_SETTINGS, getAuth, getSettings,
@@ -289,7 +290,12 @@ function runSmokeTest(target: string): void {
                             readyState: v.readyState, buffered: v.buffered.length,
                             seconds: v.buffered.length ? +(v.buffered.end(0) - v.buffered.start(0)).toFixed(1) : 0,
                             err: v.error ? v.error.code : null };
-            if (src.startsWith('blob:')) return { ok: true, via: 'mediasource', ...state };
+            const hlsLog = (window.__zvHls || []).slice(-6);
+            const overlay = document.querySelector('.player__overlay h2');
+            const msg = document.querySelector('.player__overlay p');
+            const shown = overlay ? (overlay.textContent + ' / ' + (msg ? msg.textContent : '')) : null;
+            if (!src || shown) return { ok: false, why: 'no source', shown, hlsLog, ...state };
+            if (src.startsWith('blob:')) return { ok: true, via: 'mediasource', shown, hlsLog, ...state };
             try {
               const r = await fetch(src, { headers: { Range: 'bytes=0-4095' } });
               const type = r.headers.get('content-type') || '';
@@ -484,6 +490,10 @@ function registerIpc(): void {
     arch: process.arch,
     userData: app.getPath('userData'),
     packaged: app.isPackaged,
+  }));
+  ipcMain.handle('update:check', (_e, force?: boolean) => checkForUpdate(Boolean(force)));
+  ipcMain.handle('update:install', (e) => downloadAndInstall((progress) => {
+    if (!e.sender.isDestroyed()) e.sender.send('update:progress', progress);
   }));
   ipcMain.handle('app:relaunch', () => { quitting = true; app.relaunch(); app.exit(0); });
   ipcMain.handle('app:openUserData', () => { void shell.openPath(app.getPath('userData')); return true; });

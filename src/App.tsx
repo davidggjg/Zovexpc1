@@ -4,6 +4,7 @@ import { TitleBar } from '@/components/shell/TitleBar';
 import { Sidebar } from '@/components/shell/Sidebar';
 import { CommandPalette } from '@/components/shell/CommandPalette';
 import { ErrorBoundary } from '@/components/shell/ErrorBoundary';
+import { UpdateGate } from '@/components/shell/UpdateGate';
 import { ToastLayer } from '@/components/ui/feedback';
 import { Spinner } from '@/components/ui/primitives';
 import { CatalogProvider } from '@/lib/CatalogProvider';
@@ -172,6 +173,7 @@ export default function App() {
           <Shell />
         </HashRouter>
         <ToastLayer />
+        <UpdateGate />
       </CatalogProvider>
     </ErrorBoundary>
   );
