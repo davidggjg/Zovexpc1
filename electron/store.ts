@@ -74,7 +74,8 @@ export const DEFAULT_SETTINGS: Settings = {
   legacyAccountId: null,
   showSplash: true,
   devTools: false,
-  linkProtection: 'vod',
+  linkProtection: 'off',
+  linkProtectionChosen: false,
 };
 
 let settings: Settings = DEFAULT_SETTINGS;
@@ -98,6 +99,10 @@ export function loadStore(): void {
   // A build that now carries OAuth values should fill in what an older
   // install saved as empty, without overwriting anything the user typed.
   if (!settings.googleClientId && BUILD_GOOGLE_CLIENT_ID) settings.googleClientId = BUILD_GOOGLE_CLIENT_ID;
+  // Playing straight from the source is what the website and the phone app
+  // do, and it is the path that behaves. The pipe was built to keep addresses
+  // out of the interface, which the interface now does on its own.
+  if (settings.linkProtection === 'vod' && !settings.linkProtectionChosen) settings.linkProtection = 'off';
   if (!settings.googleClientSecret && BUILD_GOOGLE_CLIENT_SECRET) settings.googleClientSecret = BUILD_GOOGLE_CLIENT_SECRET;
 
   auth = readJson<AuthState>('auth.json', { profile: null, signedInAt: null });

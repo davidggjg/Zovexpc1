@@ -139,6 +139,8 @@ export interface Settings {
    * does; 'off' plays everything directly, exactly like the website.
    */
   linkProtection: 'all' | 'vod' | 'off';
+  /** Set once the user picks a value, so a changed default never overrides them. */
+  linkProtectionChosen: boolean;
 }
 
 export interface GoogleProfile {
